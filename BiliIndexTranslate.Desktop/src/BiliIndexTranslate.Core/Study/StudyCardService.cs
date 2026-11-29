@@ -89,7 +89,7 @@ public sealed class StudyCardService
                         if (streamError is not null) throw ChatCompletionParser.StreamFailure(streamError, route);
                         if (delta.Length == 0) return;
                         streamedContent.Append(delta);
-                        var partial = StudyCardParser.ExtractPartialDeck(streamedContent.ToString(), effectiveReq.Text);
+                        var partial = StudyCardParser.ExtractPartialDeck(streamedContent.ToString(), effectiveReq.Text, effectiveReq.SourceLanguage);
                         if (partial is null) return;
                         var key = $"{partial.GrammarNote.Length}:{partial.Cards.Count}";
                         if (key == lastEmitKey) return;
@@ -132,7 +132,7 @@ public sealed class StudyCardService
 
         if (canStream && string.Equals(response.ContentType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
         {
-            var finalDeck = StudyCardParser.ParseContent(streamedContent.ToString(), effectiveReq.Text);
+            var finalDeck = StudyCardParser.ParseContent(streamedContent.ToString(), effectiveReq.Text, effectiveReq.SourceLanguage);
             if (finalDeck is null)
                 throw new TranslationException(ErrorText.Create(TranslationErrorKind.EmptyResult, "Err_EmptyStudyCard", route, response.StatusCode));
             var sseRes = new StudyDeckResult(finalDeck, route, sw.Elapsed.TotalMilliseconds, effectiveModel);
@@ -140,7 +140,7 @@ public sealed class StudyCardService
             return sseRes;
         }
 
-        if (!StudyCardParser.TryParseCompletion(response.Body, effectiveReq.Text, out var deck, out var parseError) || deck is null)
+        if (!StudyCardParser.TryParseCompletion(response.Body, effectiveReq.Text, effectiveReq.SourceLanguage, out var deck, out var parseError) || deck is null)
         {
             var kind = parseError is not null && parseError.Contains("empty", StringComparison.OrdinalIgnoreCase)
                 ? TranslationErrorKind.EmptyResult
@@ -156,7 +156,7 @@ public sealed class StudyCardService
     private static string BuildCacheKey(TranslationRequest r)
     {
         var gSig = GlossaryEngine.Signature(GlossaryEngine.MatchHits(r.GlossaryText, r.Text));
-        return $"{r.Model}|{r.TargetLanguageCode}|{r.BaseUrl}|{r.UseRelay}|{gSig}|{r.Text.Trim()}";
+        return $"{r.Model}|{r.TargetLanguageCode}|{r.BaseUrl}|{r.UseRelay}|{r.SourceLanguage}|{gSig}|{r.Text.Trim()}";
     }
 
     private bool TryGetCached(string key, out StudyDeckResult? value)

@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using BiliIndexTranslate.Core.Localization;
+using BiliIndexTranslate.Core.Speech;
 using BiliIndexTranslate.Core.Translation;
 
 namespace BiliIndexTranslate.Core.Study;
@@ -37,13 +38,13 @@ public static partial class StudyCardParser
     [GeneratedRegex(@"""grammarNote""\s*:\s*""((?:\\.|[^""\\])*)""")]
     private static partial Regex PartialGrammarRegex();
 
-    public static bool TryParseCompletion(string? completionBody, string sourceText, out StudyDeck? deck, out string? error)
+    public static bool TryParseCompletion(string? completionBody, string sourceText, string? sourceLanguageSetting, out StudyDeck? deck, out string? error)
     {
         deck = null;
         if (!ChatCompletionParser.TryParse(completionBody, out var content, out error))
             return false;
 
-        deck = ParseContent(content, sourceText);
+        deck = ParseContent(content, sourceText, sourceLanguageSetting);
         if (deck is null)
         {
             error = ErrorText.En("Err_EmptyStudyCard");
@@ -52,20 +53,20 @@ public static partial class StudyCardParser
         return true;
     }
 
-    public static StudyDeck? ParseContent(string? rawContent, string sourceText)
+    public static StudyDeck? ParseContent(string? rawContent, string sourceText, string? sourceLanguageSetting = null)
     {
         var text = ChatCompletionParser.StripThink(rawContent);
         if (text.Length == 0) return null;
 
         var stripped = StripCodeFence(text);
-        if (TryParseJsonDeck(stripped, sourceText, out var directDeck))
+        if (TryParseJsonDeck(stripped, sourceText, sourceLanguageSetting, out var directDeck))
             return directDeck;
 
         var repaired = RepairJson(text);
-        if (TryParseJsonDeck(repaired, sourceText, out var repairedDeck))
+        if (TryParseJsonDeck(repaired, sourceText, sourceLanguageSetting, out var repairedDeck))
             return repairedDeck;
 
-        var recovered = ExtractPartialDeck(text, sourceText);
+        var recovered = ExtractPartialDeck(text, sourceText, sourceLanguageSetting);
         if (recovered is { Cards.Count: > 0 })
             return recovered with { IsStreaming = false };
 
@@ -74,7 +75,7 @@ public static partial class StudyCardParser
         var term = head.Length > 48 ? head[..48] + "…" : (head.Length > 0 ? head : "Selection");
         return new StudyDeck(
             wordCount > 4 ? StudyCardMode.Sentence : StudyCardMode.Word,
-            InferSourceLanguage(head),
+            InferSourceLanguage(head, sourceLanguageSetting),
             string.Empty,
             new[]
             {
@@ -86,12 +87,12 @@ public static partial class StudyCardParser
     /// Extracts completed <c>grammarNote</c> and completed <c>cards[i]</c> items from an in-flight
     /// SSE JSON buffer so Card 1 renders immediately while subsequent cards are still streaming.
     /// </summary>
-    public static StudyDeck? ExtractPartialDeck(string? partialRaw, string sourceText)
+    public static StudyDeck? ExtractPartialDeck(string? partialRaw, string sourceText, string? sourceLanguageSetting = null)
     {
         var s = ChatCompletionParser.StripThink(partialRaw);
         if (s.Length == 0) return null;
 
-        var fallbackLang = InferSourceLanguage(sourceText);
+        var fallbackLang = InferSourceLanguage(sourceText, sourceLanguageSetting);
         var langMatch = PartialLangRegex().Match(s);
         var sourceLang = langMatch.Success ? langMatch.Groups[1].Value : fallbackLang;
 
@@ -166,21 +167,12 @@ public static partial class StudyCardParser
         return new StudyDeck(mode, sourceLang, grammarNote, cards, IsStreaming: true);
     }
 
-    public static string InferSourceLanguage(string? text)
-    {
-        if (string.IsNullOrEmpty(text)) return "en-US";
-        foreach (var ch in text)
-        {
-            if (ch is >= '\u3040' and <= '\u30FF') return "ja-JP";
-            if ((ch >= '\uAC00' && ch <= '\uD7AF') || (ch >= '\u1100' && ch <= '\u11FF')) return "ko-KR";
-            if (ch is >= '\u0400' and <= '\u04FF') return "ru-RU";
-        }
-        foreach (var ch in text)
-        {
-            if (ch is >= '\u4E00' and <= '\u9FFF') return "zh-CN";
-        }
-        return "en-US";
-    }
+    /// <summary>
+    /// The language to assume when the model names none: the source language chosen in Settings (as a voice tag such as
+    /// ja-JP), else the language the text itself shows, else en-US. The rules are those of <see cref="SpeechLanguage"/>.
+    /// </summary>
+    public static string InferSourceLanguage(string? text, string? sourceLanguageSetting = null)
+        => SpeechLanguage.Guess(text ?? string.Empty, sourceLanguageSetting);
 
     public static string RepairJson(string raw)
     {
@@ -321,7 +313,7 @@ public static partial class StudyCardParser
         return s.Trim();
     }
 
-    private static bool TryParseJsonDeck(string json, string sourceText, out StudyDeck? deck)
+    private static bool TryParseJsonDeck(string json, string sourceText, string? sourceLanguageSetting, out StudyDeck? deck)
     {
         deck = null;
         JsonDocument doc;
@@ -333,7 +325,7 @@ public static partial class StudyCardParser
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return false;
 
-            var fallbackLang = InferSourceLanguage(sourceText);
+            var fallbackLang = InferSourceLanguage(sourceText, sourceLanguageSetting);
             var rawLang = ReadStr(root, "sourceLang", "lang", "language");
             var sourceLang = Bcp47Regex().IsMatch(rawLang) ? rawLang : fallbackLang;
             var grammarNote = ReadStr(root, "grammarNote", "grammar", "structure");

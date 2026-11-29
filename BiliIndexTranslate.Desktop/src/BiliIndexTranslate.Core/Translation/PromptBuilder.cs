@@ -33,7 +33,7 @@ public static class PromptBuilder
     {
         var source = string.IsNullOrWhiteSpace(sourceLanguage) || sourceLanguage.Equals("auto", StringComparison.OrdinalIgnoreCase)
             ? "the source language (detect it automatically)"
-            : sourceLanguage;
+            : Settings.SourceLanguages.PromptName(sourceLanguage);
         return
             $"You are a professional translation engine. Translate the user's text from {source} into {targetLanguagePromptName}. " +
             "Preserve the meaning, tone, register, punctuation, numbers, names, and paragraph or line breaks. " +
