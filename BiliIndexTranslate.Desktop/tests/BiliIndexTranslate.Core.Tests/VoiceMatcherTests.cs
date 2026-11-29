@@ -75,4 +75,17 @@ public class VoiceMatcherTests
         Assert.Empty(VoiceMatcher.LcidListToTags("  "));
         Assert.Empty(VoiceMatcher.LcidListToTags("xyz"));
     }
+
+    [Fact]
+    public void SummarizeLanguages_GroupsTagsCaseInsensitively_SortsThem_AndCountsDuplicates()
+    {
+        Assert.Equal("en-US ×2, ja-JP, zh-CN", VoiceMatcher.SummarizeLanguages(["zh-CN", "en-US", "ja-JP", "EN-us"]));
+    }
+
+    [Fact]
+    public void SummarizeLanguages_SaysNone_ForNoVoices_AndMarksBlankTags()
+    {
+        Assert.Equal("(none)", VoiceMatcher.SummarizeLanguages([]));
+        Assert.Equal("? ×2, en-GB", VoiceMatcher.SummarizeLanguages([" ", null, "en-GB"]));
+    }
 }

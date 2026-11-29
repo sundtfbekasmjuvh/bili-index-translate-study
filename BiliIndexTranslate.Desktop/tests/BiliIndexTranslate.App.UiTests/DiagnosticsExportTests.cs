@@ -102,6 +102,13 @@ public class DiagnosticsExportTests
         if (ui.DataDir.StartsWith(profile, StringComparison.OrdinalIgnoreCase))
             Assert.Contains("%USERPROFILE%", entries["system.txt"], StringComparison.Ordinal);
         _output.WriteLine("step 9: no sentinel, no user name, no user folder, origin kept");
+
+        // Installed voices by language tag only (what "no sound" reports need); never voice names.
+        var voiceLines = entries["system.txt"].Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith("Speech voices (", StringComparison.Ordinal)).ToList();
+        _output.WriteLine("step 10: " + string.Join(" | ", voiceLines));
+        Assert.Contains(voiceLines, l => l.StartsWith("Speech voices (WinRT): ", StringComparison.Ordinal));
+        Assert.Contains(voiceLines, l => l.StartsWith("Speech voices (SAPI): ", StringComparison.Ordinal));
+        Assert.DoesNotContain(voiceLines, l => l.Contains("Microsoft ", StringComparison.Ordinal));
     }
 
     // ---- helpers ------------------------------------------------------------------------------

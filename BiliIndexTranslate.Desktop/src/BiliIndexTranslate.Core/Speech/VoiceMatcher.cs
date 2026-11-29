@@ -65,4 +65,20 @@ public static class VoiceMatcher
         var dash = tag.IndexOf('-', StringComparison.Ordinal);
         return dash < 0 ? tag : tag[..dash];
     }
+
+    /// <summary>
+    /// The language tags of installed voices for a diagnostics report, e.g. "en-US ×2, ja-JP, zh-CN": one entry per
+    /// tag (case-insensitive, sorted), with a count when several voices share it. Blank tags count as "?". Only tags,
+    /// never voice names, so the report says which languages can be spoken and nothing else.
+    /// </summary>
+    public static string SummarizeLanguages(IEnumerable<string?> tags)
+    {
+        var groups = tags
+            .Select(t => string.IsNullOrWhiteSpace(t) ? "?" : t.Trim())
+            .GroupBy(t => t, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.Count() > 1 ? string.Create(CultureInfo.InvariantCulture, $"{g.Key} ×{g.Count()}") : g.Key)
+            .ToList();
+        return groups.Count == 0 ? "(none)" : string.Join(", ", groups);
+    }
 }
