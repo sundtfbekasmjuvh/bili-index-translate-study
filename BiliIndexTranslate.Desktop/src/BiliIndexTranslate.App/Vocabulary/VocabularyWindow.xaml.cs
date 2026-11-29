@@ -2,9 +2,13 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
 using System.Windows.Input;
 using BiliIndexTranslate.App.Localization;
+using BiliIndexTranslate.App.Popup;
 using BiliIndexTranslate.Core.Diagnostics;
+using BiliIndexTranslate.Core.Speech;
 using BiliIndexTranslate.Core.Vocabulary;
 
 namespace BiliIndexTranslate.App.Vocabulary;
@@ -37,17 +41,25 @@ internal sealed class VocabularyRow
 public partial class VocabularyWindow : Window
 {
     private readonly VocabularyStore _store;
+    private readonly SpeechPlayer _speech;
     private readonly DiagnosticsLog? _log;
     private readonly ObservableCollection<VocabularyRow> _rows = [];
     private bool _exporting;
+    private bool _refreshing;
 
-    public VocabularyWindow(VocabularyStore store, DiagnosticsLog? log = null)
+    internal VocabularyWindow(VocabularyStore store, SpeechPlayer speech, DiagnosticsLog? log = null)
     {
         InitializeComponent();
         _store = store;
+        _speech = speech;
         _log = log;
         EntryList.ItemsSource = _rows;
-        EntryList.SelectionChanged += (_, _) => UpdateButtons();
+        EntryList.SelectionChanged += (_, _) =>
+        {
+            if (_refreshing) return; // Refresh rebuilds the selection and updates the details once at its end
+            UpdateButtons();
+            ShowDetails();
+        };
         // Why the book cannot be changed, and whether a damaged file was set aside when it loaded: an empty book
         // must not look like lost words without saying where the old file is.
         if (_store.ReadOnlyReason == VocabularyReadOnlyReason.Unreadable)
@@ -59,7 +71,11 @@ public partial class VocabularyWindow : Window
         }
         Refresh();
         Loaded += (_, _) => _store.Changed += OnStoreChanged;
-        Closed += (_, _) => _store.Changed -= OnStoreChanged;
+        Closed += (_, _) =>
+        {
+            _store.Changed -= OnStoreChanged;
+            _speech.Stop();
+        };
     }
 
     private void OnStoreChanged()
@@ -73,18 +89,27 @@ public partial class VocabularyWindow : Window
         var selected = EntryList.SelectedItems.OfType<VocabularyRow>().Select(r => r.Entry.Id).ToHashSet(StringComparer.Ordinal);
         var all = _store.Entries;
         var query = SearchBox.Text;
-        var shown = all.Where(e => e.Matches(query)).ToList();
+        var shown = VocabularyEntry.Filter(all, query);
 
-        _rows.Clear();
-        foreach (var entry in shown) _rows.Add(new VocabularyRow(entry));
-        foreach (var row in _rows.Where(r => selected.Contains(r.Entry.Id))) EntryList.SelectedItems.Add(row);
+        _refreshing = true;
+        try
+        {
+            _rows.Clear();
+            foreach (var entry in shown) _rows.Add(new VocabularyRow(entry));
+            foreach (var row in _rows.Where(r => selected.Contains(r.Entry.Id))) EntryList.SelectedItems.Add(row);
+        }
+        finally { _refreshing = false; }
 
         CountText.Text = string.IsNullOrWhiteSpace(query)
             ? Loc.T("Vocab_Count", all.Count)
             : Loc.T("Vocab_CountFiltered", shown.Count, all.Count);
+        var filtered = !string.IsNullOrWhiteSpace(query);
+        if (filtered) ExportButton.Content = Loc.T("Vocab_ExportFiltered");
+        else Loc.Bind(ExportButton, ContentControl.ContentProperty, "Vocab_Export");
         EmptyText.Visibility = all.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ReadOnlyNotice.Visibility = _store.IsReadOnly ? Visibility.Visible : Visibility.Collapsed;
         UpdateButtons();
+        ShowDetails();
     }
 
     private void UpdateButtons()
@@ -92,7 +117,93 @@ public partial class VocabularyWindow : Window
         var readOnly = _store.IsReadOnly;
         DeleteButton.IsEnabled = !readOnly && EntryList.SelectedItems.Count > 0;
         ClearButton.IsEnabled = !readOnly && _store.Count > 0;
-        ExportButton.IsEnabled = !_exporting && _store.Count > 0;
+        ExportButton.IsEnabled = !_exporting && _store.Count > 0 && (string.IsNullOrWhiteSpace(SearchBox.Text) || _rows.Count > 0);
+    }
+
+    // ---- details ------------------------------------------------------------------------------
+
+    private VocabularyEntry? _detailEntry;
+
+    /// <summary>Shows the selected entry in the detail area; with none or several selected, a hint instead.</summary>
+    private void ShowDetails()
+    {
+        var selected = EntryList.SelectedItems.OfType<VocabularyRow>().ToList();
+        var shownId = selected.Count == 1 ? selected[0].Entry.Id : null;
+        if (!string.Equals(shownId, _detailEntry?.Id, StringComparison.Ordinal))
+        {
+            _speech.Stop(); // another entry (or none): stop reading the old one and drop its notice
+            SpeechNotice.Visibility = Visibility.Collapsed;
+        }
+        if (selected.Count != 1)
+        {
+            _detailEntry = null;
+            DetailContent.Visibility = Visibility.Collapsed;
+            DetailHint.Visibility = Visibility.Visible;
+            DetailHint.Text = selected.Count == 0 ? Loc.T("Vocab_DetailNone") : Loc.T("Vocab_DetailMany", selected.Count);
+            DetailScroll.ScrollToTop();
+            return;
+        }
+
+        var entry = selected[0].Entry;
+        var d = VocabularyDetails.For(entry);
+        var isWord = entry.Kind == VocabularyKind.Word;
+        _detailEntry = entry;
+        DetailHint.Visibility = Visibility.Collapsed;
+        DetailContent.Visibility = Visibility.Visible;
+        DetailText.Text = d.Text;
+        AutomationProperties.SetName(DetailText, d.Text);
+        SpeakTextButton.IsEnabled = d.Text.Length > 0;
+
+        SetField(ReadingRow, DetailReading, "Vocab_DetailReading", d.Reading);
+        SetField(GrammarRow, DetailGrammar, "Vocab_DetailGrammar", d.Grammar);
+        SetField(MeaningRow, DetailMeaning, isWord ? "Vocab_DetailMeaning" : "Vocab_DetailTranslation", d.Meaning);
+        SetField(NuanceRow, DetailNuance, "Vocab_DetailNuance", d.Nuance);
+        SetField(MemoryAidRow, DetailMemoryAid, "Vocab_DetailMemoryAid", d.MemoryAid);
+        SetField(CollocationsRow, DetailCollocations, "Vocab_DetailCollocations", d.Collocations);
+        SetField(ExampleRow, DetailExampleSource, "Vocab_DetailExample", d.ExampleSource);
+        SetField(ExampleTargetRow, DetailExampleTarget, "Vocab_DetailExampleTranslation", d.ExampleTarget);
+        SetField(LanguagesRow, DetailLanguages, "Vocab_DetailLanguages", LanguagesText(d));
+        SetField(AddedRow, DetailAdded, "Vocab_DetailAdded", entry.AddedAt.ToLocalTime().ToString("f", CultureInfo.CurrentCulture));
+        DetailScroll.ScrollToTop();
+    }
+
+    /// <summary>Fills one field and hides its row when there is no text. The value reads as "label: text" to a screen reader.</summary>
+    private static void SetField(Panel row, TextBlock value, string labelKey, string text)
+    {
+        row.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        value.Text = text;
+        AutomationProperties.SetName(value, text.Length > 0 ? Loc.T(labelKey) + ": " + text : string.Empty);
+    }
+
+    private static string LanguagesText(VocabularyDetails d)
+    {
+        var ui = Loc.Instance.Language;
+        string Name(string tag) => LanguageNames.For(tag, ui);
+        if (d.SourceLanguage.Length > 0 && d.TargetLanguage.Length > 0) return Name(d.SourceLanguage) + " → " + Name(d.TargetLanguage);
+        if (d.TargetLanguage.Length > 0) return "→ " + Name(d.TargetLanguage);
+        return d.SourceLanguage.Length > 0 ? Name(d.SourceLanguage) : string.Empty;
+    }
+
+    private void OnSpeakTextClick(object sender, RoutedEventArgs e) => Speak(_detailEntry?.Text, "original");
+
+    private void OnSpeakExampleClick(object sender, RoutedEventArgs e) => Speak(_detailEntry?.ExampleSource, "example");
+
+    /// <summary>Reads text aloud like the cards do: Shift+click is slow, no installed voice for the language shows the same notice.</summary>
+    private void Speak(string? text, string what)
+    {
+        if (_detailEntry is not { } entry || string.IsNullOrWhiteSpace(text)) return;
+        var slow = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        var lang = SpeechLanguage.Guess(text, entry.SourceLanguage);
+        _log?.Info("speech", $"speak vocabulary {what} (lang {lang}{(slow ? ", slow" : string.Empty)}, {text.Length} chars)");
+        var result = _speech.TrySpeak(text, lang, slow);
+        if (result == SpeakResult.Started)
+        {
+            SpeechNotice.Visibility = Visibility.Collapsed;
+            return;
+        }
+        SpeechNotice.Text = SpeechMessages.For(result, lang);
+        SpeechNotice.Visibility = Visibility.Visible;
+        DetailScroll.ScrollToTop();
     }
 
     private void OnSearchChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) => Refresh();
@@ -130,7 +241,9 @@ public partial class VocabularyWindow : Window
         if (_exporting) return;
         try
         {
-            var entries = _store.Entries; // the whole book, newest first, taken here on the UI thread
+            // The whole book, or with a search text only what the list shows; newest first, taken here on the UI thread.
+            var filtered = !string.IsNullOrWhiteSpace(SearchBox.Text);
+            var entries = filtered ? VocabularyEntry.Filter(_store.Entries, SearchBox.Text) : _store.Entries;
             if (entries.Count == 0) return;
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
@@ -148,8 +261,8 @@ public partial class VocabularyWindow : Window
             UpdateButtons();
             var target = dialog.FileName;
             await Task.Run(() => AnkiExport.WriteFile(target, entries));
-            _log?.Info("vocab", $"exported {entries.Count} entries to Anki text");
-            StatusText.Text = Loc.T("Vocab_ExportSaved", entries.Count, Path.GetFileName(target));
+            _log?.Info("vocab", $"exported {entries.Count} entries to Anki text{(filtered ? " (filtered)" : string.Empty)}");
+            StatusText.Text = Loc.T(filtered ? "Vocab_ExportFilteredSaved" : "Vocab_ExportSaved", entries.Count, Path.GetFileName(target));
         }
         catch (Exception ex)
         {
