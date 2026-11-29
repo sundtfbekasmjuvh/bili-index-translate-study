@@ -43,29 +43,34 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
           <TextBlock Grid.Row="0" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_TranslateInto}" />
           <ComboBox x:Name="TargetLanguageBox" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3" />
-          <TextBlock Grid.Row="1" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_TextSize}" />
-          <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,3">
+          <TextBlock Grid.Row="1" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_SourceLanguage}" />
+          <ComboBox x:Name="SourceLanguageBox" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3" />
+          <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource HintText}" Text="{loc:Tr Settings_SourceHelp}" Margin="0,0,0,4" />
+          <TextBlock Grid.Row="3" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_TextSize}" />
+          <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,3">
             <Slider x:Name="TextScaleSlider" Minimum="0.8" Maximum="1.6" TickFrequency="0.1" IsSnapToTickEnabled="True" Width="180" VerticalAlignment="Center" ValueChanged="OnTextScaleChanged" />
             <TextBlock x:Name="TextScaleLabel" Margin="10,0,0,0" VerticalAlignment="Center" Width="44" />
             <Button Style="{StaticResource SecondaryButton}" Content="{loc:Tr Common_Reset}" Padding="8,2" Click="OnResetTextScale" />
           </StackPanel>
-          <TextBlock Grid.Row="2" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Appearance}" />
-          <ComboBox x:Name="ThemeBox" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3">
+          <TextBlock Grid.Row="4" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Appearance}" />
+          <ComboBox x:Name="ThemeBox" Grid.Row="4" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3">
             <ComboBoxItem Content="{loc:Tr Settings_ThemeSystem}" />
             <ComboBoxItem Content="{loc:Tr Settings_ThemeLight}" />
             <ComboBoxItem Content="{loc:Tr Settings_ThemeDark}" />
           </ComboBox>
-          <TextBlock Grid.Row="3" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_EditableFields}" />
-          <ComboBox x:Name="EditablePolicyBox" Grid.Row="3" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3" MinWidth="260">
+          <TextBlock Grid.Row="5" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_EditableFields}" />
+          <ComboBox x:Name="EditablePolicyBox" Grid.Row="5" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3" MinWidth="260">
             <ComboBoxItem Content="{loc:Tr Settings_EditableSkipSingle}" />
             <ComboBoxItem Content="{loc:Tr Settings_EditableSkipAll}" />
             <ComboBoxItem Content="{loc:Tr Settings_EditableAll}" />
           </ComboBox>
-          <TextBlock Grid.Row="4" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_UiLanguage}" />
-          <ComboBox x:Name="UiLanguageBox" Grid.Row="4" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3">
+          <TextBlock Grid.Row="6" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_UiLanguage}" />
+          <ComboBox x:Name="UiLanguageBox" Grid.Row="6" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3">
             <ComboBoxItem Content="{loc:Tr Settings_UiLanguageAuto}" />
             <ComboBoxItem Content="English" />
             <ComboBoxItem Content="简体中文" />
@@ -88,8 +93,15 @@
             <ComboBoxItem Content="{loc:Tr Settings_FormatCustom}" />
           </ComboBox>
         </Grid>
-        <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Endpoint}" Margin="0,0,0,3" />
-        <TextBox x:Name="EndpointBox" />
+        <DockPanel Margin="0,0,0,3">
+          <Button x:Name="RestoreDefaultButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Settings_RestoreDefaultEndpoint}" Padding="8,2" Click="OnRestoreDefaultEndpoint" />
+          <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Endpoint}" />
+        </DockPanel>
+        <Grid>
+          <TextBox x:Name="EndpointBox" TextChanged="OnEndpointInputChanged" />
+          <TextBlock x:Name="EndpointPlaceholder" IsHitTestVisible="False" Focusable="False" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" />
+        </Grid>
+        <TextBlock x:Name="EndpointMismatchText" Style="{StaticResource HintText}" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
         <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_EndpointHelp}" />
 
         <!-- Custom JSON API template -->
@@ -179,7 +191,7 @@
         </Grid>
         <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_VisionModeHelp}" />
         <CheckBox x:Name="RelayBox" Content="{loc:Tr Settings_UseRelay}" Margin="0,8,0,2" Checked="OnRelayToggled" Unchecked="OnRelayToggled" />
-        <TextBox x:Name="RelayBox2" Margin="0,2,0,0" />
+        <TextBox x:Name="RelayBox2" Margin="0,2,0,0" TextChanged="OnEndpointInputChanged" />
         <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_RelayHelp}" />
 
         <!-- Glossary & No-Translate -->
