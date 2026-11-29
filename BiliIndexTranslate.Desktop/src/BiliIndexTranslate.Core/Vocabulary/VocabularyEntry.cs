@@ -75,6 +75,13 @@ public sealed record VocabularyEntry
                || Meaning.Contains(q, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>The entries that match <paramref name="query"/> (see <see cref="Matches"/>), in their order. An empty query keeps all.</summary>
+    public static IReadOnlyList<VocabularyEntry> Filter(IEnumerable<VocabularyEntry> entries, string? query)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        return entries.Where(e => e.Matches(query)).ToList();
+    }
+
     /// <param name="sourceLanguageSetting">
     /// The app's source language setting. An explicit value is stored as it is; with "auto" or blank the language the
     /// text clearly shows is stored (<see cref="Speech.SpeechLanguage.TryDetect"/>), or empty when it shows none.

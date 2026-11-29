@@ -55,7 +55,7 @@ public static class StudyPromptBuilder
 
         var sourceHint = string.IsNullOrWhiteSpace(sourceLanguage) || sourceLanguage.Equals("auto", StringComparison.OrdinalIgnoreCase)
             ? "its original source language"
-            : $"its source language ({sourceLanguage})";
+            : $"its source language ({Settings.SourceLanguages.PromptName(sourceLanguage)})";
 
         return
             $"You are an expert multilingual language tutor. Analyze the user's selected text in {sourceHint}.\n" +

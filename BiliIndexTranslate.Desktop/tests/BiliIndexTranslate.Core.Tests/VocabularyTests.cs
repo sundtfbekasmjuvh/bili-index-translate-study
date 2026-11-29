@@ -114,6 +114,104 @@ public class VocabularyEntryTests
     }
 }
 
+public class VocabularyFilterAndDetailsTests
+{
+    private static VocabularyEntry Word(string term, string meaning) => new()
+    {
+        Kind = VocabularyKind.Word,
+        Text = term,
+        Meaning = meaning,
+        TargetLanguage = "zh-Hans",
+    };
+
+    [Fact]
+    public void Filter_keeps_only_matching_entries_in_their_order()
+    {
+        var a = Word("run up", "to accumulate");
+        var b = Word("cut back", "to reduce");
+        var c = VocabularyEntry.ForSentence("They run every day.", "他们每天跑步。", null, "zh-Hans");
+
+        var hit = VocabularyEntry.Filter([a, b, c], "RUN");
+        Assert.Equal([a, c], hit);
+        Assert.Equal([b], VocabularyEntry.Filter([a, b, c], "reduce"));
+        Assert.Equal([c], VocabularyEntry.Filter([a, b, c], "跑步"));
+        Assert.Empty(VocabularyEntry.Filter([a, b, c], "zzz"));
+    }
+
+    [Fact]
+    public void Filter_with_an_empty_query_keeps_everything()
+    {
+        var all = new[] { Word("a", "x"), Word("b", "y") };
+        Assert.Equal(all, VocabularyEntry.Filter(all, null));
+        Assert.Equal(all, VocabularyEntry.Filter(all, "   "));
+    }
+
+    [Fact]
+    public void Filtered_entries_are_all_that_the_export_writes()
+    {
+        var a = Word("run up", "to accumulate");
+        var b = Word("cut back", "to reduce");
+        using var tmp = new TempFolder();
+        Directory.CreateDirectory(tmp.Path);
+        var file = tmp.File("filtered.txt");
+        AnkiExport.WriteFile(file, VocabularyEntry.Filter([a, b], "cut"));
+        var text = File.ReadAllText(file, new UTF8Encoding(false));
+        var rows = text.Split('\n').Where(l => l.Length > 0 && !l.StartsWith('#')).ToArray();
+        Assert.Single(rows);
+        Assert.Contains("cut back", rows[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("run up", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Details_of_a_word_keep_only_fields_with_text()
+    {
+        var e = new VocabularyEntry
+        {
+            Kind = VocabularyKind.Word,
+            Text = "  run   up ",
+            Reading = " rʌn ʌp ",
+            PartOfSpeech = "phrasal verb",
+            Register = "",
+            Meaning = "to accumulate",
+            Collocations = ["run up a bill", "  ", "run up against"],
+            ExampleSource = "She ran up a bill.",
+            SourceLanguage = "en-US",
+            TargetLanguage = "zh-Hans",
+        };
+        var d = VocabularyDetails.For(e);
+
+        Assert.Equal("run up", d.Text);
+        Assert.Equal("rʌn ʌp", d.Reading);
+        Assert.Equal("phrasal verb", d.Grammar);
+        Assert.Equal("to accumulate", d.Meaning);
+        Assert.Equal("", d.Nuance);
+        Assert.Equal("", d.MemoryAid);
+        Assert.Equal("run up a bill; run up against", d.Collocations);
+        Assert.Equal("She ran up a bill.", d.ExampleSource);
+        Assert.Equal("", d.ExampleTarget);
+        Assert.Equal("en-US", d.SourceLanguage);
+    }
+
+    [Fact]
+    public void Details_join_part_of_speech_and_register_and_fall_back_between_meaning_and_translation()
+    {
+        var both = VocabularyDetails.For(new VocabularyEntry { Kind = VocabularyKind.Word, Text = "x", PartOfSpeech = "noun", Register = "formal", Translation = "fallback" });
+        Assert.Equal("noun · formal", both.Grammar);
+        Assert.Equal("fallback", both.Meaning); // a word without a meaning shows its translation
+
+        var registerOnly = VocabularyDetails.For(new VocabularyEntry { Kind = VocabularyKind.Word, Text = "x", Register = "slang" });
+        Assert.Equal("slang", registerOnly.Grammar);
+
+        var sentence = VocabularyDetails.For(VocabularyEntry.ForSentence("Good morning.", "早上好。", "en-US", "zh-Hans"));
+        Assert.Equal("Good morning.", sentence.Text);
+        Assert.Equal("早上好。", sentence.Meaning);
+        Assert.Equal("", sentence.Reading);
+        Assert.Equal("", sentence.Grammar);
+        Assert.Equal("en-US", sentence.SourceLanguage);
+        Assert.Equal("zh-Hans", sentence.TargetLanguage);
+    }
+}
+
 public class VocabularyStoreTests
 {
     private static VocabularyEntry Sentence(string text, string target = "zh-Hans", DateTimeOffset? at = null)

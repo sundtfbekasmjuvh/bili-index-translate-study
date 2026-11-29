@@ -3,6 +3,7 @@ using BiliIndexTranslate.App.Diagnostics;
 using BiliIndexTranslate.App.Localization;
 using BiliIndexTranslate.App.Native;
 using BiliIndexTranslate.App.Onboarding;
+using BiliIndexTranslate.App.Popup;
 using BiliIndexTranslate.App.Settings;
 using BiliIndexTranslate.App.Updates;
 using BiliIndexTranslate.App.Vocabulary;
@@ -44,6 +45,7 @@ internal sealed class AppWindows
     private readonly Func<AppStatus> _status;
     private readonly Action _save;
     private readonly VocabularyStore _vocabulary;
+    private readonly SpeechPlayer _speech;
 
     private SettingsWindow? _settingsWindow;
     private DiagnosticsWindow? _diagnosticsWindow;
@@ -61,6 +63,7 @@ internal sealed class AppWindows
     /// <param name="status">Live state of the app, read when the Welcome window opens and when the diagnostics header is built.</param>
     /// <param name="save">Writes the settings file now (used when the Welcome window finishes).</param>
     /// <param name="vocabulary">The vocabulary book shown by the Vocabulary window.</param>
+    /// <param name="speech">The shared speech player (the Vocabulary window's speaker buttons use it, like the cards).</param>
     public AppWindows(
         DiagnosticsLog log,
         TimingStats timings,
@@ -73,9 +76,11 @@ internal sealed class AppWindows
         Func<UpdateService> updates,
         Func<AppStatus> status,
         Action save,
-        VocabularyStore vocabulary)
+        VocabularyStore vocabulary,
+        SpeechPlayer speech)
     {
         _vocabulary = vocabulary;
+        _speech = speech;
         _log = log;
         _timings = timings;
         _registry = registry;
@@ -145,7 +150,7 @@ internal sealed class AppWindows
             _vocabularyWindow.Activate();
             return;
         }
-        _vocabularyWindow = new VocabularyWindow(_vocabulary, _log);
+        _vocabularyWindow = new VocabularyWindow(_vocabulary, _speech, _log);
         _vocabularyWindow.Closed += (_, _) => _vocabularyWindow = null;
         _vocabularyWindow.Show();
         _vocabularyWindow.Activate();

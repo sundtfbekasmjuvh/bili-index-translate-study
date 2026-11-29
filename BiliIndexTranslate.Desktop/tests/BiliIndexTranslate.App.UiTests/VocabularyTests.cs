@@ -125,6 +125,82 @@ public class VocabularyTests
         }
     }
 
+    [Fact]
+    public void Vocabulary_window_shows_details_speaker_buttons_and_exports_only_the_filtered_entries()
+    {
+        var outDir = Path.Combine(Path.GetTempPath(), "bit-vocab-filter-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(outDir);
+        const string wordTerm = "run up";
+        const string otherTerm = "cut back";
+        const string sentenceText = "Good morning, everyone.";
+        try
+        {
+            using var ui = new UiSession(Name(), appArgs: ["--vocabulary"], seedDataDir: dir =>
+            {
+                var store = new VocabularyStore(Path.Combine(dir, "vocabulary.json"), null);
+                var card = new StudyCardItem(wordTerm, wordTerm, "rʌn ʌp", "phrasal verb", "informal", "to accumulate", "stronger than add", "a bill running up the stairs",
+                    ["run up a bill"], new StudyExample("She ran up a bill.", "她欠了账单。"));
+                var other = new StudyCardItem(otherTerm, otherTerm, "kʌt bæk", "phrasal verb", "", "to reduce", "", "",
+                    [], new StudyExample("We cut back on sugar.", "我们减少了糖的摄入。"));
+                var deck = new StudyDeck(StudyCardMode.Word, "en-US", "", [card, other]);
+                store.Add(VocabularyEntry.ForStudyCard(card, deck, "zh-Hans"));
+                store.Add(VocabularyEntry.ForStudyCard(other, deck, "zh-Hans"));
+                store.Add(VocabularyEntry.ForSentence(sentenceText, "大家早上好。", null, "zh-Hans"));
+            });
+            ui.Guard(() =>
+            {
+                var list = UiWait.WaitFor(() => ui.FindInApp("EntryList"), "EntryList (Vocabulary window opened by --vocabulary)");
+                var cf = ui.Automation.ConditionFactory;
+                UiWait.WaitUntil(() => list.FindAllDescendants(cf.ByControlType(ControlType.ListItem)).Length == 3, "three entries in the list");
+                Assert.Equal("Export to Anki…", UiWait.WaitFor(() => ui.FindInApp("ExportButton"), "ExportButton").Name);
+                _output.WriteLine("step 1: 3 entries, the export button says 'Export to Anki…'");
+
+                var item = UiWait.WaitFor(() => list.FindAllDescendants(cf.ByControlType(ControlType.ListItem)).FirstOrDefault(i => i.Name == wordTerm),
+                    "the word in the list");
+                item.Patterns.SelectionItem.Pattern.Select();
+                UiWait.WaitUntil(() => (ui.FindInApp("DetailReading")?.Name ?? "").Contains("rʌn ʌp", StringComparison.Ordinal), "the reading in the detail area");
+                Assert.Contains("to accumulate", UiWait.WaitFor(() => ui.FindInApp("DetailMeaning"), "DetailMeaning").Name, StringComparison.Ordinal);
+                Assert.Contains("She ran up a bill.", UiWait.WaitFor(() => ui.FindInApp("DetailExampleSource"), "DetailExampleSource").Name, StringComparison.Ordinal);
+                Assert.Contains("她欠了账单。", UiWait.WaitFor(() => ui.FindInApp("DetailExampleTarget"), "DetailExampleTarget").Name, StringComparison.Ordinal);
+                var speak = UiWait.WaitFor(() => ui.FindInApp("SpeakTextButton"), "SpeakTextButton");
+                Assert.True(speak.IsEnabled, "the speaker button of the original must be enabled");
+                Assert.False(speak.IsOffscreen, "the speaker button must be visible");
+                Assert.NotNull(ui.FindInApp("SpeakExampleButton"));
+                _output.WriteLine("step 2: the word's reading, meaning and example are shown; the speaker buttons exist");
+
+                var search = UiWait.WaitFor(() => ui.FindInApp("SearchBox"), "SearchBox");
+                search.Patterns.Value.Pattern.SetValue("run");
+                UiWait.WaitUntil(() => list.FindAllDescendants(cf.ByControlType(ControlType.ListItem)).Length == 1, "one entry left in the filtered list");
+                var export = UiWait.WaitFor(() => ui.FindInApp("ExportButton"), "ExportButton");
+                UiWait.WaitUntil(() => export.Name == "Export filtered to Anki…", "the export button naming the filter");
+                _output.WriteLine("step 3: search 'run' leaves 1 entry; the export button says '" + export.Name + "'");
+
+                var target = Path.Combine(outDir, "anki-filtered.txt");
+                export.AsButton().Invoke();
+                SaveDialog.SaveAs(ui, target, _output);
+                var status = UiWait.WaitFor(() =>
+                {
+                    var e = ui.FindInApp("StatusText");
+                    return e is not null && !string.IsNullOrEmpty(e.Name) ? e : null;
+                }, "StatusText");
+                _output.WriteLine("step 4: status '" + status.Name + "'");
+                Assert.Equal("Exported 1 filtered entries to anki-filtered.txt", status.Name);
+
+                var text = new UTF8Encoding(false).GetString(File.ReadAllBytes(target));
+                var rows = text.Split('\n').Where(l => l.Length > 0 && !l.StartsWith('#')).ToArray();
+                Assert.Single(rows);
+                Assert.Contains(wordTerm, rows[0], StringComparison.Ordinal);
+                Assert.DoesNotContain(otherTerm, text, StringComparison.Ordinal);
+                Assert.DoesNotContain(sentenceText, text, StringComparison.Ordinal);
+                _output.WriteLine("step 5: the Anki file has exactly the filtered row");
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(outDir, recursive: true); } catch (Exception) { /* best effort */ }
+        }
+    }
+
     // ---- helpers ------------------------------------------------------------------------------
 
     private static string TargetText(UiSession ui)

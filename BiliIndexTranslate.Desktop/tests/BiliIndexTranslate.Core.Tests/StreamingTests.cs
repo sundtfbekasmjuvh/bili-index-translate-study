@@ -94,6 +94,18 @@ public class StreamDeltaTests
     }
 }
 
+/// <summary>
+/// The SSE timeout tests run a real local server against a real idle timer. They run in a collection of their
+/// own that xUnit runs after the parallel ones, so a busy thread pool (the whole suite in parallel under
+/// coverage) cannot delay the timer reset by more than the slack the tests leave.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class TimingSensitiveTests
+{
+    public const string Name = "Timing-sensitive (not parallel)";
+}
+
+[Collection(TimingSensitiveTests.Name)]
 public class SseTimeoutTests
 {
     private const string Chunk = "data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n\n";
@@ -106,19 +118,19 @@ public class SseTimeoutTests
         try
         {
             var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            // Ten chunks 250 ms apart: 2.5 s in total, longer than the 1.5 s timeout, but never idle for
-            // longer than it. The gap leaves 1.25 s of slack, so a busy machine (the whole suite running in
-            // parallel right after a build) does not stretch one gap past the limit.
-            var server = ServeSlowlyAsync(listener, chunks: 10, gap: TimeSpan.FromMilliseconds(250), finish: true);
+            // Sixteen chunks 250 ms apart: 4 s in total, longer than the 3 s timeout, but never idle for
+            // longer than it. Each gap leaves 2.75 s of slack. With 1.25 s of slack and the suite running in
+            // parallel under coverage, one CI run stalled past the limit (run 46236874990, first attempt).
+            var server = ServeSlowlyAsync(listener, chunks: 16, gap: TimeSpan.FromMilliseconds(250), finish: true);
 
             using var transport = new HttpTranslationTransport();
             var lines = new List<string>();
             var response = await transport.PostSseAsync(
                 new Uri($"http://127.0.0.1:{port}/v1/chat/completions"), "bili", "{}",
-                TimeSpan.FromMilliseconds(1500), lines.Add, CancellationToken.None);
+                TimeSpan.FromSeconds(3), lines.Add, CancellationToken.None);
 
             Assert.Equal(200, response.StatusCode);
-            Assert.Equal(10, lines.Count);
+            Assert.Equal(16, lines.Count);
             await server;
         }
         finally
@@ -141,7 +153,7 @@ public class SseTimeoutTests
             var lines = new List<string>();
             await Assert.ThrowsAsync<TimeoutException>(() => transport.PostSseAsync(
                 new Uri($"http://127.0.0.1:{port}/v1/chat/completions"), "bili", "{}",
-                TimeSpan.FromMilliseconds(700), lines.Add, CancellationToken.None));
+                TimeSpan.FromMilliseconds(1500), lines.Add, CancellationToken.None)); // the chunks come at 100 and 200 ms
 
             Assert.Equal(2, lines.Count);
             await server;

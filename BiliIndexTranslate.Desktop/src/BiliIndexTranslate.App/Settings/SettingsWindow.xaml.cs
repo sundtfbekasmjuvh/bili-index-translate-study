@@ -68,6 +68,7 @@ public partial class SettingsWindow : Window
         foreach (var lang in TargetLanguage.All)
             TargetLanguageBox.Items.Add(new ComboBoxItem { Content = $"{lang.DisplayName}  ·  {lang.PromptName}", Tag = lang.Code });
         TargetLanguageBox.SelectedIndex = Math.Max(0, TargetLanguage.All.ToList().FindIndex(l => l.Code == s.TargetLanguage));
+        PopulateSourceLanguage(s.SourceLanguage);
         TextScaleSlider.Value = s.TextScale;
         TextScaleLabel.Text = $"{s.TextScale * 100:0}%";
         ThemeBox.SelectedIndex = (int)s.Theme;
@@ -95,6 +96,7 @@ public partial class SettingsWindow : Window
         RelayBox2.Text = s.RelayPrefix;
         RelayBox2.IsEnabled = s.UseRelay;
         GlossaryBox.Text = s.GlossaryText;
+        SyncFormatUi();
 
         ExcludedList.ItemsSource = _excluded;
 
@@ -117,6 +119,29 @@ public partial class SettingsWindow : Window
         AutoCheckUpdatesBox.IsEnabled = CheckUpdatesButton.IsEnabled = _updates.Supported;
         UpdatesHelpText.Visibility = _updates.Supported ? Visibility.Visible : Visibility.Collapsed;
         UpdatesPortableText.Visibility = _updates.Supported ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>
+    /// "Auto-detect" and the listed languages. A value that is not listed (hand-edited, or from an older version) is added
+    /// as one more item with the value as its label and selected, so saving does not change it.
+    /// </summary>
+    private void PopulateSourceLanguage(string? current)
+    {
+        var chinese = Loc.Instance.Language == InterfaceLanguage.SimplifiedChinese;
+        var auto = new ComboBoxItem { Tag = SourceLanguages.Auto };
+        Loc.Bind(auto, ContentControl.ContentProperty, "Settings_SourceAuto");
+        SourceLanguageBox.Items.Add(auto);
+        foreach (var lang in SourceLanguages.All)
+            SourceLanguageBox.Items.Add(new ComboBoxItem { Content = lang.Label(chinese), Tag = lang.Code });
+
+        var value = string.IsNullOrWhiteSpace(current) ? SourceLanguages.Auto : current;
+        var match = SourceLanguageBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => string.Equals(i.Tag as string, value, StringComparison.Ordinal));
+        if (match is null)
+        {
+            match = new ComboBoxItem { Content = value, Tag = value };
+            SourceLanguageBox.Items.Add(match);
+        }
+        SourceLanguageBox.SelectedItem = match;
     }
 
     /// <summary>Writes or deletes the Run entry when the box differs from what the registry had. Returns the error text, or null.</summary>
@@ -191,6 +216,7 @@ public partial class SettingsWindow : Window
         var s = _original.Clone();
         s.AutoTranslate = AutoTranslateBox.IsChecked == true;
         s.TargetLanguage = (TargetLanguageBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "zh-Hans";
+        s.SourceLanguage = (SourceLanguageBox.SelectedItem as ComboBoxItem)?.Tag as string ?? _original.SourceLanguage;
         s.TextScale = TextScaleSlider.Value;
         s.Theme = (ThemePreference)Math.Max(0, ThemeBox.SelectedIndex);
         s.UiLanguage = UiLanguageBox.SelectedIndex switch { 1 => InterfaceLanguage.English, 2 => InterfaceLanguage.SimplifiedChinese, _ => InterfaceLanguage.Auto };
@@ -236,8 +262,12 @@ public partial class SettingsWindow : Window
             error = templateError;
             return null;
         }
-        if (string.IsNullOrWhiteSpace(s.Model)) { error = Loc.T("Settings_ChooseModel"); return null; }
-        if (string.IsNullOrWhiteSpace(s.VisionModel)) { error = Loc.T("Settings_ChooseVisionModel"); return null; }
+        // The other formats grey the model boxes out, so a blank one cannot be fixed there; Normalize fills in the default.
+        if (s.ApiFormat == ApiFormat.OpenAi)
+        {
+            if (string.IsNullOrWhiteSpace(s.Model)) { error = Loc.T("Settings_ChooseModel"); return null; }
+            if (string.IsNullOrWhiteSpace(s.VisionModel)) { error = Loc.T("Settings_ChooseVisionModel"); return null; }
+        }
         if (s.SnipHotkeyEnabled && !HotkeyParser.TryParse(s.SnipHotkey, out _)) { error = Loc.T("Settings_SnipShortcutInvalid"); return null; }
         if (s.HotkeyEnabled && !HotkeyParser.TryParse(s.Hotkey, out _)) { error = Loc.T("Settings_ShortcutInvalid"); return null; }
         s.Normalize();
@@ -296,7 +326,59 @@ public partial class SettingsWindow : Window
         if (DelayLabel is not null) DelayLabel.Text = $"{(int)e.NewValue} ms";
     }
 
-    private void OnApiFormatChanged(object sender, SelectionChangedEventArgs e) => SyncCustomPanel();
+    private void OnApiFormatChanged(object sender, SelectionChangedEventArgs e)
+    {
+        SyncCustomPanel();
+        SyncFormatUi();
+    }
+
+    private void OnEndpointInputChanged(object sender, TextChangedEventArgs e) => SyncFormatUi();
+
+    private ApiFormat SelectedFormat => (ApiFormat)Math.Max(0, ApiFormatBox.SelectedIndex);
+
+    /// <summary>
+    /// What depends on the API format and the addresses typed: the controls that only apply to chat models, the endpoint
+    /// box's placeholder, and the mismatch note under it (the rules are in <see cref="EndpointFormatCheck"/>).
+    /// </summary>
+    private void SyncFormatUi()
+    {
+        if (EndpointMismatchText is null || RelayBox2 is null || GlossaryBox is null) return;
+        var format = SelectedFormat;
+
+        var chat = EndpointFormatCheck.UsesChatModels(format);
+        ModelBox.IsEnabled = VisionModelBox.IsEnabled = GlossaryBox.IsEnabled = chat;
+
+        EndpointPlaceholder.Text = EndpointFormatCheck.Placeholder(format);
+        EndpointPlaceholder.Visibility = EndpointBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var check = EndpointFormatCheck.Check(format, EndpointBox.Text, RelayBox.IsChecked == true, RelayBox2.Text);
+        if (check.TextKey is null)
+        {
+            EndpointMismatchText.Visibility = Visibility.Collapsed;
+            return;
+        }
+        EndpointMismatchText.Text = Loc.T(check.TextKey);
+        EndpointMismatchText.Foreground = (Brush)FindResource(check.Blocking ? "Ui.Error" : "Ui.TextSecondary");
+        EndpointMismatchText.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>
+    /// Fills the form with the built-in service: OpenAI-compatible format, its address, no relay, default models, and its API key,
+    /// so a key meant for another service is not sent there. Nothing is saved until the user saves.
+    /// </summary>
+    private void OnRestoreDefaultEndpoint(object sender, RoutedEventArgs e)
+    {
+        ApiFormatBox.SelectedIndex = (int)ApiFormat.OpenAi;
+        EndpointBox.Text = AppSettings.DefaultBaseUrl;
+        RelayBox.IsChecked = false;
+        RelayBox2.Text = AppSettings.DefaultRelayPrefix;
+        ModelBox.Text = AppSettings.DefaultModel;
+        VisionModelBox.Text = AppSettings.DefaultVisionModel;
+        ApiKeyBox.Password = AppSettings.DefaultApiKey;
+        ApiKeyPlainBox.Text = AppSettings.DefaultApiKey;
+        SyncFormatUi();
+        ShowStatus(Loc.T("Settings_DefaultEndpointFilled"), isError: false);
+    }
 
     /// <summary>The template fields only apply to the custom format.</summary>
     private void SyncCustomPanel()
@@ -330,6 +412,7 @@ public partial class SettingsWindow : Window
     private void OnRelayToggled(object sender, RoutedEventArgs e)
     {
         if (RelayBox2 is not null) RelayBox2.IsEnabled = RelayBox.IsChecked == true;
+        SyncFormatUi();
     }
 
     private void OnRevealKey(object sender, RoutedEventArgs e)

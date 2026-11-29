@@ -119,7 +119,8 @@ internal sealed class AppHost : IDisposable
             () => _updates,
             () => new AppStatus(_session.State, _hooks.HooksInstalled, _observer.IsAlive, _cache.Count, _cache.Hits, _cache.Misses, _coordinator.ActiveCount),
             () => _saver.TrySave(),
-            _vocabulary);
+            _vocabulary,
+            _speech);
     }
 
     private void Post(Action action)

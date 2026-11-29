@@ -4,7 +4,7 @@
         xmlns:loc="clr-namespace:BiliIndexTranslate.App.Localization"
         Title="{loc:Tr Vocab_Title}"
         Style="{StaticResource UiWindow}"
-        Width="760" Height="520" MinWidth="560" MinHeight="320"
+        Width="760" Height="680" MinWidth="560" MinHeight="360"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True">
   <Window.Resources>
     <Style TargetType="TextBox" BasedOn="{StaticResource UiTextBox}" />
@@ -58,47 +58,121 @@
                Foreground="{DynamicResource Ui.Error}" />
 
     <!-- List: a header row and the entries; the columns are the same fixed widths in both, the two text columns share the rest. -->
-    <Border BorderBrush="{DynamicResource Ui.Border}" BorderThickness="1" Background="{DynamicResource Ui.Panel}">
-      <DockPanel>
-        <Grid DockPanel.Dock="Top" Margin="8,6,25,6">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="2*" />
-            <ColumnDefinition Width="3*" />
-            <ColumnDefinition Width="80" />
-            <ColumnDefinition Width="90" />
-          </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="{loc:Tr Vocab_ColText}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" />
-          <TextBlock Grid.Column="1" Text="{loc:Tr Vocab_ColMeaning}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" Margin="8,0,0,0" />
-          <TextBlock Grid.Column="2" Text="{loc:Tr Vocab_ColKind}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" Margin="8,0,0,0" />
-          <TextBlock Grid.Column="3" Text="{loc:Tr Vocab_ColAdded}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" Margin="8,0,0,0" />
-        </Grid>
-        <Rectangle DockPanel.Dock="Top" Height="1" Fill="{DynamicResource Ui.Border}" />
-        <Grid>
-          <ListBox x:Name="EntryList" SelectionMode="Extended" BorderThickness="0" Background="Transparent"
-                   Foreground="{DynamicResource Ui.Text}" ItemContainerStyle="{StaticResource VocabularyRow}"
-                   ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                   KeyDown="OnListKeyDown" AutomationProperties.Name="{loc:Tr Vocab_Title}">
-            <ListBox.ItemTemplate>
-              <DataTemplate>
-                <Grid>
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="2*" />
-                    <ColumnDefinition Width="3*" />
-                    <ColumnDefinition Width="80" />
-                    <ColumnDefinition Width="90" />
-                  </Grid.ColumnDefinitions>
-                  <TextBlock Grid.Column="0" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Grid.Column="1" Text="{Binding Preview}" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" />
-                  <TextBlock Grid.Column="2" Text="{Binding KindLabel}" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" />
-                  <TextBlock Grid.Column="3" Text="{Binding AddedLabel}" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" />
-                </Grid>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-          <TextBlock x:Name="EmptyText" Text="{loc:Tr Vocab_Empty}" TextWrapping="Wrap" TextAlignment="Center" Margin="24" Visibility="Collapsed"
-                     HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Ui.TextSecondary}" IsHitTestVisible="False" />
-        </Grid>
-      </DockPanel>
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="*" MinHeight="90" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="200" MinHeight="70" />
+      </Grid.RowDefinitions>
+      <Border Grid.Row="0" BorderBrush="{DynamicResource Ui.Border}" BorderThickness="1" Background="{DynamicResource Ui.Panel}">
+        <DockPanel>
+          <Grid DockPanel.Dock="Top" Margin="8,6,25,6">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="2*" />
+              <ColumnDefinition Width="3*" />
+              <ColumnDefinition Width="80" />
+              <ColumnDefinition Width="90" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="{loc:Tr Vocab_ColText}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" />
+            <TextBlock Grid.Column="1" Text="{loc:Tr Vocab_ColMeaning}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" Margin="8,0,0,0" />
+            <TextBlock Grid.Column="2" Text="{loc:Tr Vocab_ColKind}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" Margin="8,0,0,0" />
+            <TextBlock Grid.Column="3" Text="{loc:Tr Vocab_ColAdded}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" Margin="8,0,0,0" />
+          </Grid>
+          <Rectangle DockPanel.Dock="Top" Height="1" Fill="{DynamicResource Ui.Border}" />
+          <Grid>
+            <ListBox x:Name="EntryList" SelectionMode="Extended" BorderThickness="0" Background="Transparent"
+                     Foreground="{DynamicResource Ui.Text}" ItemContainerStyle="{StaticResource VocabularyRow}"
+                     ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     KeyDown="OnListKeyDown" AutomationProperties.Name="{loc:Tr Vocab_Title}">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="2*" />
+                      <ColumnDefinition Width="3*" />
+                      <ColumnDefinition Width="80" />
+                      <ColumnDefinition Width="90" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1" Text="{Binding Preview}" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" />
+                    <TextBlock Grid.Column="2" Text="{Binding KindLabel}" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" />
+                    <TextBlock Grid.Column="3" Text="{Binding AddedLabel}" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="EmptyText" Text="{loc:Tr Vocab_Empty}" TextWrapping="Wrap" TextAlignment="Center" Margin="24" Visibility="Collapsed"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Ui.TextSecondary}" IsHitTestVisible="False" />
+          </Grid>
+        </DockPanel>
+      </Border>
+
+    <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
+                  Background="Transparent" AutomationProperties.Name="{loc:Tr Vocab_Details}" />
+
+    <!-- Details of the selected entry: only the fields that have text; scrolls when the area is small. -->
+    <Border Grid.Row="2" BorderBrush="{DynamicResource Ui.Border}" BorderThickness="1" Background="{DynamicResource Ui.Panel}">
+      <ScrollViewer x:Name="DetailScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    AutomationProperties.Name="{loc:Tr Vocab_Details}">
+        <StackPanel Margin="12,8,12,12">
+          <TextBlock x:Name="DetailHint" Text="{loc:Tr Vocab_DetailNone}" TextWrapping="Wrap" Foreground="{DynamicResource Ui.TextSecondary}" />
+          <StackPanel x:Name="DetailContent" Visibility="Collapsed">
+            <TextBlock x:Name="SpeechNotice" Visibility="Collapsed" Margin="0,0,0,6" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Ui.Error}" />
+            <DockPanel>
+              <Button x:Name="SpeakTextButton" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="8,2,0,0" Padding="7,3" MinWidth="30"
+                      Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource Icon.FontFamily}" FontSize="13" Content="&#xE767;"
+                      ToolTip="{loc:Tr Vocab_SpeakTip}" AutomationProperties.Name="{loc:Tr Vocab_SpeakTip}" Click="OnSpeakTextClick" />
+              <TextBlock x:Name="DetailText" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
+            </DockPanel>
+            <StackPanel x:Name="ReadingRow" Margin="0,8,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="ReadingLabel" Text="{loc:Tr Vocab_DetailReading}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
+              <TextBlock x:Name="DetailReading" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel x:Name="GrammarRow" Margin="0,8,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="GrammarLabel" Text="{loc:Tr Vocab_DetailGrammar}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
+              <TextBlock x:Name="DetailGrammar" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel x:Name="MeaningRow" Margin="0,8,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="MeaningLabel" Text="{loc:Tr Vocab_DetailMeaning}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
+              <TextBlock x:Name="DetailMeaning" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel x:Name="NuanceRow" Margin="0,8,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="NuanceLabel" Text="{loc:Tr Vocab_DetailNuance}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
+              <TextBlock x:Name="DetailNuance" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel x:Name="MemoryAidRow" Margin="0,8,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="MemoryAidLabel" Text="{loc:Tr Vocab_DetailMemoryAid}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
+              <TextBlock x:Name="DetailMemoryAid" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel x:Name="CollocationsRow" Margin="0,8,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="CollocationsLabel" Text="{loc:Tr Vocab_DetailCollocations}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
+              <TextBlock x:Name="DetailCollocations" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel x:Name="ExampleRow" Margin="0,8,0,0" Visibility="Collapsed">
+              <TextBlock Text="{loc:Tr Vocab_DetailExample}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
+              <DockPanel>
+                <Button x:Name="SpeakExampleButton" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="8,0,0,0" Padding="7,2" MinWidth="30"
+                        Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource Icon.FontFamily}" FontSize="12" Content="&#xE767;"
+                        ToolTip="{loc:Tr Vocab_SpeakExampleTip}" AutomationProperties.Name="{loc:Tr Vocab_SpeakExampleTip}" Click="OnSpeakExampleClick" />
+                <TextBlock x:Name="DetailExampleSource" TextWrapping="Wrap" />
+              </DockPanel>
+            </StackPanel>
+            <StackPanel x:Name="ExampleTargetRow" Margin="0,8,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="ExampleTargetLabel" Text="{loc:Tr Vocab_DetailExampleTranslation}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
+              <TextBlock x:Name="DetailExampleTarget" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel x:Name="LanguagesRow" Margin="0,8,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="LanguagesLabel" Text="{loc:Tr Vocab_DetailLanguages}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
+              <TextBlock x:Name="DetailLanguages" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel x:Name="AddedRow" Margin="0,8,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="AddedLabel" Text="{loc:Tr Vocab_DetailAdded}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
+              <TextBlock x:Name="DetailAdded" TextWrapping="Wrap" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
     </Border>
+    </Grid>
   </DockPanel>
 </Window>
