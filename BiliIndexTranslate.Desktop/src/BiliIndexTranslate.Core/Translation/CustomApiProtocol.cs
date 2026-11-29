@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using BiliIndexTranslate.Core.Localization;
 
 namespace BiliIndexTranslate.Core.Translation;
 
@@ -155,7 +156,7 @@ public static partial class CustomApiProtocol
         {
             error = resultPathText.Length > 0
                 ? $"The result path \"{resultPathText}\" is not valid. Use a path like translations[0].text or data."
-                : "The result path is empty. It says where the translation is in the JSON reply, for example translations[0].text.";
+                : ErrorText.En("Err_ResultPathEmpty");
             return false;
         }
 
@@ -170,7 +171,7 @@ public static partial class CustomApiProtocol
         var batch = Uses(bodyTemplate, "texts");
         if (!batch && !Uses((endpointTemplate ?? string.Empty) + "\n" + bodyTemplate, "text"))
         {
-            error = "The template never sends the text. Put {text} in the URL or the body, or {texts} in the body.";
+            error = ErrorText.En("Err_TemplateNoText");
             return false;
         }
 
@@ -207,7 +208,7 @@ public static partial class CustomApiProtocol
         if (!Uri.TryCreate(Fill(endpointTemplate, values, Slot.Url), UriKind.Absolute, out var url)
             || (url.Scheme != Uri.UriSchemeHttps && url.Scheme != Uri.UriSchemeHttp))
         {
-            error = "Endpoint must be an absolute http(s) URL.";
+            error = ErrorText.En("Err_EndpointNotHttp");
             return false;
         }
 
@@ -222,7 +223,7 @@ public static partial class CustomApiProtocol
                 try { using var _ = JsonDocument.Parse(body); }
                 catch (JsonException)
                 {
-                    error = "The request body is not valid JSON once the placeholders are filled in. Write {text} inside the quotes of a string and {texts} without quotes.";
+                    error = ErrorText.En("Err_TemplateBodyNotJson");
                     return false;
                 }
             }
@@ -258,12 +259,12 @@ public static partial class CustomApiProtocol
         translations = [];
         error = null;
 
-        if (string.IsNullOrWhiteSpace(body)) { error = "Empty response body."; return false; }
-        if (body.TrimStart().StartsWith('<')) { error = "The endpoint returned an HTML page instead of JSON."; return false; }
+        if (string.IsNullOrWhiteSpace(body)) { error = ErrorText.En("Err_EmptyBody"); return false; }
+        if (body.TrimStart().StartsWith('<')) { error = ErrorText.En("Err_HtmlInstead"); return false; }
 
         JsonDocument doc;
         try { doc = JsonDocument.Parse(body); }
-        catch (JsonException) { error = "Response is not valid JSON."; return false; }
+        catch (JsonException) { error = ErrorText.En("Err_NotJson"); return false; }
 
         using (doc)
         {
@@ -290,7 +291,7 @@ public static partial class CustomApiProtocol
                 if (trimmed.Count != expected || filled != expected)
                 {
                     error = filled == 0
-                        ? "The service returned an empty translation."
+                        ? ErrorText.En("Err_EmptyTranslation")
                         : $"Expected {expected} translation(s) at \"{template.ResultPathText}\" but found {filled}.";
                     return false;
                 }
@@ -299,7 +300,7 @@ public static partial class CustomApiProtocol
             }
 
             var joined = string.Concat(texts).Trim();
-            if (joined.Length == 0) { error = "The service returned an empty translation."; return false; }
+            if (joined.Length == 0) { error = ErrorText.En("Err_EmptyTranslation"); return false; }
             translations = [joined];
             return true;
         }

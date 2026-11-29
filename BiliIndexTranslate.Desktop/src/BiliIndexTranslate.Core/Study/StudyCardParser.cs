@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using BiliIndexTranslate.Core.Localization;
 using BiliIndexTranslate.Core.Translation;
 
 namespace BiliIndexTranslate.Core.Study;
@@ -45,7 +46,7 @@ public static partial class StudyCardParser
         deck = ParseContent(content, sourceText);
         if (deck is null)
         {
-            error = "The service returned an empty study card.";
+            error = ErrorText.En("Err_EmptyStudyCard");
             return false;
         }
         return true;

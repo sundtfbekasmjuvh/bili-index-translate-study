@@ -58,6 +58,64 @@ public class WindowTests
         });
     }
 
+    /// <summary>
+    /// Chinese UI, endpoint on a local port nobody listens on: "Save and test" shows the refusal in Chinese, names the
+    /// endpoint as the target, and the long status text neither pushes a button out of the window nor overlaps "Cancel".
+    /// </summary>
+    [Fact]
+    public void Chinese_settings_test_of_a_refused_endpoint_shows_a_localized_error_and_keeps_the_buttons_whole()
+    {
+        var deadPort = UnusedLocalPort();
+        using var ui = new UiSession(Name(), customizeSettings: s =>
+        {
+            s.UiLanguage = "zh-CN";
+            s.BaseUrl = $"http://127.0.0.1:{deadPort}/v1"; // http is accepted for a local address
+            s.UseRelay = false;
+        });
+        ui.Guard(() =>
+        {
+            // The translation fails (nothing listens on the port), which shows the error card with "Open settings".
+            ui.SelectAll();
+            var error = ui.WaitForError();
+            _output.WriteLine("step 1: error card shown: " + error);
+
+            var open = ui.FindInApp("OpenSettingsButton") ?? throw new InvalidOperationException("OpenSettingsButton not found on the error card");
+            open.AsButton().Invoke();
+            var settings = WaitForWindow(ui, h => HasAutomationId(ui, h, "SaveTestButton"));
+            _output.WriteLine("step 2: Settings window found, title '" + Win32.Title(settings) + "'");
+
+            var window = ui.Automation.FromHandle(settings);
+            var cf = ui.Automation.ConditionFactory;
+            window.FindFirstDescendant(cf.ByAutomationId("SaveTestButton"))!.AsButton().Invoke();
+            _output.WriteLine("step 3: invoked Save and test");
+
+            string status = string.Empty;
+            var shown = Retry.WhileFalse(
+                () => (status = window.FindFirstDescendant(cf.ByAutomationId("StatusText"))?.Name ?? string.Empty).Contains("连接被拒绝", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(25), TimeSpan.FromMilliseconds(200));
+            Assert.True(shown.Success, "the status text never showed the Chinese refusal; last text: '" + status + "'");
+            _output.WriteLine("step 4: status text: " + status);
+            Assert.Contains("接口地址", status);
+            Assert.Contains("127.0.0.1:" + deadPort, status);
+            Assert.DoesNotContain("Connection", status, StringComparison.Ordinal);
+
+            var statusRect = window.FindFirstDescendant(cf.ByAutomationId("StatusText"))!.BoundingRectangle;
+            var cancelRect = window.FindFirstDescendant(cf.ByAutomationId("CancelButton"))!.BoundingRectangle;
+            var saveRect = window.FindFirstDescendant(cf.ByAutomationId("SaveButton"))!.BoundingRectangle;
+            var saveTestRect = window.FindFirstDescendant(cf.ByAutomationId("SaveTestButton"))!.BoundingRectangle;
+            var windowRect = window.BoundingRectangle;
+            _output.WriteLine($"step 5: window {windowRect}, status {statusRect}, cancel {cancelRect}, save {saveRect}, save and test {saveTestRect}");
+
+            Assert.False(statusRect.IntersectsWith(cancelRect), $"the status text {statusRect} overlaps the Cancel button {cancelRect}");
+            Assert.False(statusRect.IntersectsWith(saveRect), $"the status text {statusRect} overlaps the Save button {saveRect}");
+            Assert.False(statusRect.IntersectsWith(saveTestRect), $"the status text {statusRect} overlaps the Save and test button {saveTestRect}");
+            Assert.True(windowRect.Contains(cancelRect), $"the Cancel button {cancelRect} is not inside the window {windowRect}");
+            Assert.True(windowRect.Contains(saveRect), $"the Save button {saveRect} is not inside the window {windowRect}");
+            Assert.True(windowRect.Contains(saveTestRect), $"the Save and test button {saveTestRect} is not inside the window {windowRect}");
+            _output.WriteLine("step 6: status text overlaps no button, all three buttons are inside the window");
+        });
+    }
+
     [Fact]
     public void Welcome_window_opens_on_first_run_and_start_reading_saves_onboarding_completed()
     {
@@ -106,6 +164,18 @@ public class WindowTests
 
     private static bool WaitForGone(UiSession ui, IntPtr hwnd)
         => Retry.WhileTrue(() => Win32.TopLevelWindows(ui.AppProcess.Id, visibleOnly: true).Contains(hwnd), WindowTimeout, TimeSpan.FromMilliseconds(100)).Success;
+
+    private static bool HasAutomationId(UiSession ui, IntPtr hwnd, string id)
+        => ui.Automation.FromHandle(hwnd).FindFirstDescendant(ui.Automation.ConditionFactory.ByAutomationId(id)) is not null;
+
+    /// <summary>A loopback port that nothing listens on (found by binding and releasing it).</summary>
+    private static int UnusedLocalPort()
+    {
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try { return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port; }
+        finally { listener.Stop(); }
+    }
 
     private static bool HasButton(UiSession ui, IntPtr hwnd, string name)
         => ui.Automation.FromHandle(hwnd).FindFirstDescendant(ui.Automation.ConditionFactory.ByName(name)) is not null;

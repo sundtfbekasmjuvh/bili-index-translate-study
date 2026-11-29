@@ -1,3 +1,5 @@
+using BiliIndexTranslate.Core.Localization;
+
 namespace BiliIndexTranslate.Core.Translation;
 
 public enum RequestRoute { Direct, Relay }
@@ -47,7 +49,7 @@ public static class EndpointResolver
         if (((useRelay ? relayPrefix : baseUrl) ?? string.Empty).Contains("{apiKey}", StringComparison.OrdinalIgnoreCase))
         {
             endpoint = null;
-            error = "The endpoint contains {apiKey}, which the OpenAI-compatible format does not fill in. Choose DeepLX-compatible or Custom JSON API, or remove the placeholder.";
+            error = ErrorText.En("Err_ApiKeyPlaceholder");
             return false;
         }
 
@@ -60,7 +62,7 @@ public static class EndpointResolver
         error = null;
 
         var normalized = NormalizeBase(baseUrl);
-        if (normalized is null) { error = "Endpoint is empty."; return false; }
+        if (normalized is null) { error = ErrorText.En("Err_EndpointEmpty"); return false; }
 
         var full = normalized + ChatCompletionsSuffix;
         var route = RequestRoute.Direct;
@@ -68,14 +70,14 @@ public static class EndpointResolver
         if (useRelay)
         {
             var relay = NormalizeBase(relayPrefix);
-            if (relay is null) { error = "Relay is enabled but the relay URL is empty."; return false; }
+            if (relay is null) { error = ErrorText.En("Err_RelayEmpty"); return false; }
             full = relay + ChatCompletionsSuffix;
             route = RequestRoute.Relay;
         }
 
         if (!Uri.TryCreate(full, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
         {
-            error = "Endpoint must be an absolute http(s) URL.";
+            error = ErrorText.En("Err_EndpointNotHttp");
             return false;
         }
 
@@ -96,7 +98,7 @@ public static class EndpointResolver
         var template = (useRelay ? relayPrefix : baseUrl)?.Trim().TrimEnd('/');
         if (string.IsNullOrEmpty(template))
         {
-            error = useRelay ? "Relay is enabled but the relay URL is empty." : "Endpoint is empty.";
+            error = useRelay ? ErrorText.En("Err_RelayEmpty") : ErrorText.En("Err_EndpointEmpty");
             return false;
         }
 
@@ -107,7 +109,7 @@ public static class EndpointResolver
 
         if (!Uri.TryCreate(full, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
         {
-            error = "Endpoint must be an absolute http(s) URL.";
+            error = ErrorText.En("Err_EndpointNotHttp");
             return false;
         }
 
@@ -129,14 +131,14 @@ public static class EndpointResolver
         var template = (useRelay ? relayPrefix : baseUrl)?.Trim().TrimEnd('/');
         if (string.IsNullOrEmpty(template))
         {
-            error = useRelay ? "Relay is enabled but the relay URL is empty." : "Endpoint is empty.";
+            error = useRelay ? ErrorText.En("Err_RelayEmpty") : ErrorText.En("Err_EndpointEmpty");
             return false;
         }
 
         var sample = CustomApiProtocol.FillUrl(template, apiKey, ["text"], "en");
         if (!Uri.TryCreate(sample, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
         {
-            error = "Endpoint must be an absolute http(s) URL.";
+            error = ErrorText.En("Err_EndpointNotHttp");
             return false;
         }
 

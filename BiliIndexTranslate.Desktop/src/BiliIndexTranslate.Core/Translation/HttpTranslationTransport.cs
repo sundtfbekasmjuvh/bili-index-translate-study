@@ -30,6 +30,22 @@ public sealed class HttpTranslationTransport : ISseTranslationTransport, IRawTra
         _client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
 
+    /// <summary>The system proxy (<see cref="HttpClient.DefaultProxy"/>, which the handler uses as no proxy is set) that serves <paramref name="target"/>, or null for a direct connection.</summary>
+    public Uri? ProxyFor(Uri target)
+    {
+        try
+        {
+            var proxy = HttpClient.DefaultProxy;
+            if (proxy.IsBypassed(target)) return null;
+            var uri = proxy.GetProxy(target);
+            return uri is null || uri == target ? null : uri;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     public async Task<TransportResponse> PostJsonAsync(Uri url, string apiKey, string jsonBody, TimeSpan timeout, CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);

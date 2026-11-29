@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using BiliIndexTranslate.Core.Localization;
 
 namespace BiliIndexTranslate.Core.Translation;
 
@@ -52,17 +53,17 @@ public static class DeeplxProtocol
         error = null;
         serviceCode = null;
 
-        if (string.IsNullOrWhiteSpace(body)) { error = "Empty response body."; return false; }
-        if (body.TrimStart().StartsWith('<')) { error = "The endpoint returned an HTML page instead of JSON."; return false; }
+        if (string.IsNullOrWhiteSpace(body)) { error = ErrorText.En("Err_EmptyBody"); return false; }
+        if (body.TrimStart().StartsWith('<')) { error = ErrorText.En("Err_HtmlInstead"); return false; }
 
         JsonDocument doc;
         try { doc = JsonDocument.Parse(body); }
-        catch (JsonException) { error = "Response is not valid JSON."; return false; }
+        catch (JsonException) { error = ErrorText.En("Err_NotJson"); return false; }
 
         using (doc)
         {
             var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) { error = "Response JSON is not an object."; return false; }
+            if (root.ValueKind != JsonValueKind.Object) { error = ErrorText.En("Err_NotObject"); return false; }
 
             if (root.TryGetProperty("code", out var codeEl) && codeEl.ValueKind == JsonValueKind.Number
                 && codeEl.TryGetInt32(out var code) && code != 200)
@@ -76,12 +77,12 @@ public static class DeeplxProtocol
 
             if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.String)
             {
-                error = "Response has no \"data\" translation.";
+                error = ErrorText.En("Err_NoDataField");
                 return false;
             }
 
             var text = data.GetString()!.Trim();
-            if (text.Length == 0) { error = "The service returned an empty translation."; return false; }
+            if (text.Length == 0) { error = ErrorText.En("Err_EmptyTranslation"); return false; }
 
             translation = text;
             return true;
@@ -90,7 +91,18 @@ public static class DeeplxProtocol
 
     /// <summary>Error for features that need a chat model. Raised before any request is sent.</summary>
     public static TranslationError Unsupported(string feature, RequestRoute route, ApiFormat format = ApiFormat.Deeplx)
-        => new(TranslationErrorKind.Configuration,
-            $"{feature} needs an OpenAI-compatible chat model; the {(format == ApiFormat.Custom ? "custom" : "DeepLX")} API format only translates text.",
-            route);
+    {
+        var custom = format == ApiFormat.Custom;
+        var key = feature switch
+        {
+            "Study Card" => custom ? "Err_UnsupportedStudyCustom" : "Err_UnsupportedStudyDeeplx",
+            "Image translation" => custom ? "Err_UnsupportedImageCustom" : "Err_UnsupportedImageDeeplx",
+            _ => null,
+        };
+        return key is not null
+            ? Localization.ErrorText.Create(TranslationErrorKind.Configuration, key, route)
+            : new(TranslationErrorKind.Configuration,
+                $"{feature} needs an OpenAI-compatible chat model; the {(custom ? "custom" : "DeepLX")} API format only translates text.",
+                route);
+    }
 }

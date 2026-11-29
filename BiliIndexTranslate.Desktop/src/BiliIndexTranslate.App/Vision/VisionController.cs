@@ -7,6 +7,7 @@ using BiliIndexTranslate.Core.Diagnostics;
 using BiliIndexTranslate.Core.Selection;
 using BiliIndexTranslate.Core.Session;
 using BiliIndexTranslate.Core.Settings;
+using BiliIndexTranslate.Core.Localization;
 using BiliIndexTranslate.Core.Translation;
 
 namespace BiliIndexTranslate.App.Vision;
@@ -141,7 +142,7 @@ internal sealed class VisionController : IDisposable
             _visionSeq++;
             var unsupported = DeeplxProtocol.Unsupported("Image translation", settings.UseRelay ? RequestRoute.Relay : RequestRoute.Direct, settings.ApiFormat);
             _log.Warn("vision", $"unsupported: mode={settings.VisionMode} format={settings.ApiFormat}");
-            _popup.ShowError(snapshot, unsupported with { Message = unsupported.Message + " " + Loc.T("Vision_CloudUnsupportedHint") }, null);
+            _popup.ShowError(snapshot, unsupported with { TextKey = null, Message = ErrorText.Message(unsupported, Loc.Instance.Language) + " " + Loc.T("Vision_CloudUnsupportedHint") }, null);
             return;
         }
 

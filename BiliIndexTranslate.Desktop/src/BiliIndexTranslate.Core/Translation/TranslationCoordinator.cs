@@ -143,12 +143,12 @@ public sealed class TranslationCoordinator : IDisposable
         }
         catch (OperationCanceledException)
         {
-            outcome = new TranslationOutcome.Failure(new TranslationError(TranslationErrorKind.Cancelled, "Cancelled.", request.UseRelay ? RequestRoute.Relay : RequestRoute.Direct));
+            outcome = new TranslationOutcome.Failure(Localization.ErrorText.Cancelled(request.UseRelay ? RequestRoute.Relay : RequestRoute.Direct));
         }
         catch (Exception ex)
         {
             _log?.Error("translate", $"unexpected #{requestId} {ex.GetType().Name}");
-            outcome = new TranslationOutcome.Failure(new TranslationError(TranslationErrorKind.Network, $"Unexpected error ({ex.GetType().Name}).", request.UseRelay ? RequestRoute.Relay : RequestRoute.Direct));
+            outcome = new TranslationOutcome.Failure(Localization.ErrorText.Unexpected(ex, request.UseRelay ? RequestRoute.Relay : RequestRoute.Direct));
         }
         finally
         {

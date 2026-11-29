@@ -115,7 +115,8 @@ public class UiTextTests
 
         Assert.True(used.Count > 100, "expected the app to use well over 100 keys, found " + used.Count);
         Assert.Empty(used.Where(k => !UiText.English.ContainsKey(k)).OrderBy(k => k));
-        Assert.Empty(UiText.English.Keys.Where(k => !used.Contains(k)).OrderBy(k => k));
+        // The core's Err_ keys are used from the core (and found again by sentence); ErrorTextTests checks them.
+        Assert.Empty(UiText.English.Keys.Where(k => !k.StartsWith("Err_", StringComparison.Ordinal) && !used.Contains(k)).OrderBy(k => k));
     }
 }
 

@@ -202,9 +202,10 @@ public partial class PopupWindow : Window, IPopupSurface
             TranslationErrorKind.InvalidResponse => Loc.T("Error_Invalid"),
             _ => Loc.T("Popup_Failed"),
         };
-        ErrorMessage.Text = error.Message;
-        ErrorHint.Text = error.Hint ?? string.Empty;
-        ErrorHint.Visibility = string.IsNullOrEmpty(error.Hint) ? Visibility.Collapsed : Visibility.Visible;
+        var hint = ErrorText.Hint(error, Loc.Instance.Language);
+        ErrorMessage.Text = ErrorText.Message(error, Loc.Instance.Language);
+        ErrorHint.Text = hint ?? string.Empty;
+        ErrorHint.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
         LoadingPanel.Visibility = Visibility.Collapsed;
         BodyScroll.Visibility = Visibility.Collapsed;
         OriginalPanel.Visibility = Visibility.Collapsed;
