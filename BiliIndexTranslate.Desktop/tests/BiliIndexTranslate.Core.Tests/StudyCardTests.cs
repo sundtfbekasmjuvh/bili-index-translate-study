@@ -193,9 +193,67 @@ public class StudyCardParserAndServiceTests
     [InlineData("Привет", "ru-RU")]
     [InlineData("落霞与孤鹜齐飞", "zh-CN")]
     [InlineData("serendipity", "en-US")]
-    public void InfersSourceLanguageFromUnicodeScript(string sample, string expected)
+    [InlineData("", "en-US")]
+    [InlineData("El perro no come la carne que le dieron para la cena", "es-ES")]
+    [InlineData("Le chat est dans la maison et les enfants ne sont pas là pour vous", "fr-FR")]
+    [InlineData("Der Hund ist nicht in dem Haus und ich bin mit der Frau auf der Straße", "de-DE")]
+    public void InfersSourceLanguageFromTheTextWhenNothingIsChosen(string sample, string expected)
     {
         Assert.Equal(expected, StudyCardParser.InferSourceLanguage(sample));
+        Assert.Equal(expected, StudyCardParser.InferSourceLanguage(sample, "auto"));
+    }
+
+    [Theory]
+    [InlineData("ja", "ja-JP")]
+    [InlineData("es", "es-ES")]
+    [InlineData("fr", "fr-FR")]
+    [InlineData("pt", "pt-PT")]
+    [InlineData("uk", "uk-UA")]
+    [InlineData("ja_JP", "ja-JP")]
+    public void AnExplicitSourceLanguageWinsOverTheText(string setting, string expected)
+    {
+        // Kanji only: the text alone would be read as Chinese.
+        Assert.Equal(expected, StudyCardParser.InferSourceLanguage("木漏れ日の中", setting));
+        Assert.Equal(expected, StudyCardParser.InferSourceLanguage("漢字", setting));
+        Assert.Equal(expected, StudyCardParser.InferSourceLanguage("serendipity", setting));
+    }
+
+    [Fact]
+    public void AnUnknownSettingFallsBackToTheTextThenEnglish()
+    {
+        Assert.Equal("zh-CN", StudyCardParser.InferSourceLanguage("漢字", "Klingon"));
+        Assert.Equal("en-US", StudyCardParser.InferSourceLanguage("12345", "Klingon"));
+    }
+
+    [Fact]
+    public void ParsedDecksUseTheSettingWhenTheModelNamesNoLanguage()
+    {
+        const string noLang = """{"mode":"word","cards":[{"term":"漢字","meaning":"x"}]}""";
+        Assert.Equal("zh-CN", StudyCardParser.ParseContent(noLang, "漢字")!.SourceLanguage);
+        Assert.Equal("ja-JP", StudyCardParser.ParseContent(noLang, "漢字", "ja")!.SourceLanguage);
+        Assert.Equal("ja-JP", StudyCardParser.ExtractPartialDeck("{\"mode\":\"word\",\"grammarNote\":\"x\"", "漢字", "ja")!.SourceLanguage);
+
+        // What the model says still wins over the setting.
+        const string named = """{"mode":"word","sourceLang":"ko-KR","cards":[{"term":"x","meaning":"x"}]}""";
+        Assert.Equal("ko-KR", StudyCardParser.ParseContent(named, "漢字", "ja")!.SourceLanguage);
+    }
+
+    [Fact]
+    public async Task Service_PassesTheSourceLanguageSettingToTheFallback_AndDoesNotReuseAnotherSettingsDeck()
+    {
+        var body = """{"choices":[{"message":{"content":"palabra: significa algo"}}]}""";
+        var transport = new FakeTransport
+        {
+            Handler = (_, _, _, _, _) => Task.FromResult(new TransportResponse(200, body, "application/json")),
+        };
+        var service = new StudyCardService(transport);
+        var req = new TranslationRequest("漢字", "zh-Hans", "Simplified Chinese", "auto", "Index-Translate-9B",
+            "https://index-translate.bilibili.com/v1", false, "https://relay.example/v1", "bili");
+
+        Assert.Equal("zh-CN", (await service.GenerateAsync(req, CancellationToken.None)).Deck.SourceLanguage);
+        var ja = await service.GenerateAsync(req with { SourceLanguage = "ja" }, CancellationToken.None);
+        Assert.False(ja.IsCached);
+        Assert.Equal("ja-JP", ja.Deck.SourceLanguage);
     }
 
     [Fact]

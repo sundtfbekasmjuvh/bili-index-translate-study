@@ -330,4 +330,60 @@ internal sealed class SpeechPlayer : IDisposable
         }
         return tag;
     }
+
+    // ---- Diagnostics -------------------------------------------------------------------------------
+
+    /// <summary>Language tags of the installed WinRT (OneCore) voices, one per voice; for the diagnostics bundle.</summary>
+    public static IReadOnlyList<string> WinRtVoiceLanguages()
+    {
+        var tags = new List<string>();
+        foreach (var voice in SpeechSynthesizer.AllVoices) tags.Add(voice.Language);
+        return tags;
+    }
+
+    /// <summary>
+    /// Language tags of the installed SAPI 5 voices, one per voice (the first language it lists), or null when SAPI
+    /// cannot be used; for the diagnostics bundle. A temporary SpVoice is used so the player's own one is untouched.
+    /// </summary>
+    public static IReadOnlyList<string>? SapiVoiceLanguages()
+    {
+        object? sapi = null;
+        try
+        {
+            var type = Type.GetTypeFromProgID("SAPI.SpVoice", throwOnError: false);
+            if (type is null) return null;
+            sapi = Activator.CreateInstance(type);
+            if (sapi is null) return null;
+
+            dynamic voice = sapi;
+            dynamic tokens = voice.GetVoices();
+            int count = tokens.Count;
+            var tags = new List<string>(count);
+            for (var i = 0; i < count; i++)
+            {
+                string? languages = null;
+                try
+                {
+                    dynamic token = tokens.Item(i);
+                    languages = token.GetAttribute("Language");
+                }
+                catch (Exception)
+                {
+                    // Unreadable token or no language attribute: counted as "?".
+                }
+                var mapped = VoiceMatcher.LcidListToTags(languages);
+                tags.Add(mapped.Count > 0 ? mapped[0] : "?");
+            }
+            return tags;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+        finally
+        {
+            if (sapi is not null && System.Runtime.InteropServices.Marshal.IsComObject(sapi))
+                System.Runtime.InteropServices.Marshal.FinalReleaseComObject(sapi);
+        }
+    }
 }
