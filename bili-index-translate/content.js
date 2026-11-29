@@ -48,6 +48,11 @@
     return I18N.translate(uiLang, key, ...args);
   }
 
+  // Voice choice and language guess for reading aloud (speech.js, the desktop app's rules).
+  const SPEECH = globalThis.BiliSpeech;
+  const VOICE_WAIT_MS = 1500;
+  const NOTICE_MS = 5000;
+
   // Session-only UI preferences (volatile RAM only, never written to storage)
   let preferFlagshipStudyModel = false;
   let compactStudyMode = false;
@@ -58,6 +63,11 @@
   let currentAnchor = null;
   let studyState = null;
   let footFlashTimer = null;
+  // Speech notices ("no voice for this language"): one line under each panel's body, read out by screen readers.
+  let mainNoticeEl = null;
+  let studyNoticeEl = null;
+  const noticeTimers = { main: null, study: null };
+  let speechSeq = 0;
   let snipMask = null;
   let lastContextTarget = null;
   let lastContextPoint = null;
@@ -142,13 +152,10 @@
     return svg;
   }
 
+  // The language to read a selection with: the script it is written in, and for Latin script a few very
+  // common words (en, es, fr, de, it, pt); en-US when nothing is clear.
   function inferQuickLang(text) {
-    const s = String(text || "");
-    if (/[\u3040-\u30ff]/.test(s)) return "ja-JP";
-    if (/[\uac00-\ud7af\u1100-\u11ff]/.test(s)) return "ko-KR";
-    if (/[\u0400-\u04ff]/.test(s)) return "ru-RU";
-    if (/[\u4e00-\u9fff]/.test(s)) return "zh-CN";
-    return "en-US";
+    return SPEECH.guessLanguage(text);
   }
 
   function extractForeignPhrase(collocationText) {
@@ -349,7 +356,7 @@
     mainSpeakBtn.appendChild(makeIcon("speaker"));
     mainSpeakBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (currentSourceText) speakText(currentSourceText, inferQuickLang(currentSourceText), false);
+      if (currentSourceText) speakText(currentSourceText, inferQuickLang(currentSourceText), e.shiftKey, "main");
     });
 
     mainCopyBtn = document.createElement("button");
@@ -401,8 +408,11 @@
     footEl = document.createElement("div");
     footEl.className = "bit-foot";
 
+    mainNoticeEl = makeNoticeLine();
+
     panel.appendChild(header);
     panel.appendChild(bodyEl);
+    panel.appendChild(mainNoticeEl);
     panel.appendChild(footEl);
 
     ["mousedown", "mouseup", "click", "dblclick"].forEach((ev) => {
@@ -519,8 +529,11 @@
     foot.appendChild(studyFootLeftEl);
     foot.appendChild(studyFootRightEl);
 
+    studyNoticeEl = makeNoticeLine();
+
     studyPanel.appendChild(header);
     studyPanel.appendChild(studyBodyEl);
+    studyPanel.appendChild(studyNoticeEl);
     studyPanel.appendChild(foot);
 
     ["mousedown", "mouseup", "click", "dblclick"].forEach((ev) => {
@@ -639,6 +652,7 @@
   }
 
   function stopSpeech() {
+    speechSeq++; // a request still waiting for the voices is dropped too
     try {
       if ("speechSynthesis" in window) {
         window.speechSynthesis.cancel();
@@ -646,29 +660,67 @@
     } catch (_) {}
   }
 
-  function speakText(text, langTag, slow) {
+  // Reads text aloud with a voice of its language. Without one nothing is read: a voice of another
+  // language would read the text as garbage, so the panel says which voice is missing instead.
+  // `surface` is the panel the button is on ("main" or "study"), where the notice appears.
+  function speakText(text, langTag, slow, surface = "study") {
     if (!text) return;
     stopSpeech();
+    const seq = ++speechSeq;
     if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
-      flashStudyFoot(tr("study.noSpeech"));
+      showSpeechNotice(surface, tr("study.noSpeech"));
       return;
     }
-    try {
-      const utter = new SpeechSynthesisUtterance(text);
+    SPEECH.waitForVoices(window.speechSynthesis, VOICE_WAIT_MS).then((voices) => {
+      if (seq !== speechSeq) return; // a newer request or a stop came first
+      let voice = null;
       if (langTag) {
-        utter.lang = langTag;
-        const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-        const prefix = langTag.split("-")[0].toLowerCase();
-        const match =
-          voices.find((v) => v.lang && v.lang.toLowerCase() === langTag.toLowerCase()) ||
-          voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
-        if (match) utter.voice = match;
+        voice = SPEECH.pickVoice(voices, langTag);
+        if (!voice) {
+          showSpeechNotice(surface, tr("speech.noVoice", SPEECH.languageName(langTag, uiLang)));
+          return;
+        }
       }
-      utter.rate = slow ? 0.68 : 0.96;
-      window.speechSynthesis.speak(utter);
-      if (slow && isStudyOpen()) flashStudyFoot(tr("study.slowReading"));
-    } catch (_) {
-      flashStudyFoot(tr("study.speechBlocked"));
+      try {
+        const utter = new SpeechSynthesisUtterance(text);
+        if (langTag) utter.lang = langTag;
+        if (voice) utter.voice = voice;
+        utter.rate = slow ? 0.68 : 0.96;
+        window.speechSynthesis.speak(utter);
+        hideSpeechNotice(surface);
+        if (slow && isStudyOpen()) flashStudyFoot(tr("study.slowReading"));
+      } catch (_) {
+        showSpeechNotice(surface, tr("study.speechBlocked"));
+      }
+    });
+  }
+
+  function makeNoticeLine() {
+    const el = document.createElement("div");
+    el.className = "bit-notice";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    el.hidden = true;
+    return el;
+  }
+
+  // Shows a notice for a few seconds; showing it again restarts the time.
+  function showSpeechNotice(surface, text) {
+    const el = surface === "main" ? mainNoticeEl : studyNoticeEl;
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(noticeTimers[surface]);
+    noticeTimers[surface] = setTimeout(() => hideSpeechNotice(surface), NOTICE_MS);
+  }
+
+  function hideSpeechNotice(surface) {
+    const el = surface === "main" ? mainNoticeEl : studyNoticeEl;
+    clearTimeout(noticeTimers[surface]);
+    noticeTimers[surface] = null;
+    if (el) {
+      el.hidden = true;
+      el.textContent = "";
     }
   }
 
