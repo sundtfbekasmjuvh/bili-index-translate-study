@@ -35,7 +35,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["i18n.js", "content.js"],
+      "js": ["i18n.js", "speech.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_idle",
       "all_frames": true

@@ -807,6 +807,23 @@ html[data-bit-theme="dark"] {
 
 /* ---- Whisper-Quiet Footers ---- */
 
+/* Speech notice ("no voice for this language"): a full-width line that wraps, above the footer. */
+#bili-index-translate-panel .bit-notice,
+#bili-index-study-panel .bit-notice {
+  padding: 6px 12px;
+  border-top: 1px solid var(--bit-divider);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--bit-ink-secondary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#bili-index-translate-panel .bit-notice[hidden],
+#bili-index-study-panel .bit-notice[hidden] {
+  display: none;
+}
+
 #bili-index-translate-panel .bit-foot,
 #bili-index-study-panel .bit-study-foot {
   display: flex;

@@ -214,6 +214,17 @@ function resolveVisionModel(configuredVisionModel, modelOverride) {
   return m;
 }
 
+// The content scripts the manifest declares, in order, for a frame that needs them injected by hand (a tab
+// opened before the extension was installed or updated), so it gets exactly the files an automatic
+// injection would. The fallback only matters if the manifest could not be read.
+function contentScriptFiles(manifest) {
+  const entry = ((manifest && manifest.content_scripts) || [])[0] || {};
+  return {
+    js: Array.isArray(entry.js) && entry.js.length ? entry.js.slice() : ["i18n.js", "speech.js", "content.js"],
+    css: Array.isArray(entry.css) && entry.css.length ? entry.css.slice() : ["content.css"]
+  };
+}
+
 const api = {
   isIndexModelOrHost,
   RETRY_POLICY,
@@ -256,7 +267,8 @@ const api = {
   MENU_ID,
   MENU_STUDY_ID,
   getUiLang,
-  setUiLang
+  setUiLang,
+  contentScriptFiles
 };
 if (isNode) module.exports = api;
 else (root.BiliBg = root.BiliBg || {}).core = api;

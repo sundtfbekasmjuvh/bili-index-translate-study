@@ -28,6 +28,7 @@ const BG =
 const { getSettings, DEFAULTS, migrateKeyToLocal, volatileTranslateCache, volatileStudyCache, volatileVisionCache, volatileAnnotateCache, MENUS, tr, menuTitles, fillMissingSyncDefaults, MENU_IMMERSIVE_ID, MENU_IMAGE_ID, MENU_ID, MENU_STUDY_ID, isIndexModelOrHost, resolveStudyModel, resolveVisionModel, RETRY_POLICY, ANNOTATE_DEFAULTS, getUiLang, setUiLang } = BG.core;
 const { stripThink, parseGlossary, matchGlossaryHits, hasInlineBacktickCode, buildTranslateMessages, buildVisionTranslateMessages, parseVisionDualOutput, buildImmersiveBatchMessages, parseAnchoredSegments, studySystemPrompt, buildStudyUserPrompt, buildStudyMessages, attachIndexTemplateKwargs, resetGlossaryCache } = BG.prompts;
 const { repairStudyJson, parseStudyCardJson, extractPartialStudyDeck, inferSourceLang } = BG.cards;
+const { contentScriptFiles } = BG.core;
 const { ensureDirectRule, directHeaderRule, installDirectRule } = BG.net;
 const { textEngine, checkApiConfig, noMergedBatch, deeplxTargetLang, buildDeeplxRequest, parseDeeplxResponse, parseJsonPath, readJsonPath, parseCustomTemplate, buildCustomRequest, parseCustomResponse } = BG.engines;
 const { fetchImageAsDataUrl, callChatCompletion, readChatContent, streamTranslation, streamVisionTranslation, streamImmersiveBatch } = BG.chat;
@@ -202,8 +203,9 @@ if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage)
     try {
       await chrome.tabs.sendMessage(tabId, msg, { frameId: frameId });
     } catch (_) {
-      await chrome.scripting.insertCSS({ target: target, files: ["content.css"] });
-      await chrome.scripting.executeScript({ target: target, files: ["i18n.js", "content.js"] });
+      const files = contentScriptFiles(chrome.runtime.getManifest());
+      await chrome.scripting.insertCSS({ target: target, files: files.css });
+      await chrome.scripting.executeScript({ target: target, files: files.js });
       await chrome.tabs.sendMessage(tabId, msg, { frameId: frameId });
     }
   }

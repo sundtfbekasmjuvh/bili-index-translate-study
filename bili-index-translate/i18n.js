@@ -9,7 +9,7 @@
   const MESSAGES = {
     en: {
       "panel.aria": "Bili Index Translate",
-      "panel.speak": "Read the source text aloud",
+      "panel.speak": "Read the source text aloud (Shift+click: slow)",
       "panel.copy": "Copy the translation (C)",
       "panel.studyToggle": "Show or hide the Study Card (S)",
       "panel.studyOpen": "Open the Study Card",
@@ -51,6 +51,7 @@
       "study.balancedTitle": "Using 9B, the balanced model (click or press M to switch to 35B-A3B)",
       "study.copied": "Card copied",
       "study.noSpeech": "This browser has no speech synthesis",
+      "speech.noVoice": "No {0} voice is available, so this was not read aloud. Voices can be added in the system's speech settings.",
       "study.slowReading": "Reading at 0.7x…",
       "study.speechBlocked": "Speech playback was blocked",
       "study.loadingFlagship": "35B is analysing…",
@@ -184,7 +185,7 @@
 
     "zh-CN": {
       "panel.aria": "Bili Index Translate",
-      "panel.speak": "朗读选中原文",
+      "panel.speak": "朗读选中原文（Shift+点击慢速）",
       "panel.copy": "复制译文（快捷键 C）",
       "panel.studyToggle": "展开/收起伴随语言学习卡片（快捷键 S）",
       "panel.studyOpen": "打开语言学习卡片",
@@ -225,6 +226,7 @@
       "study.balancedTitle": "当前 9B 均衡模式（点击或按 M 切换 35B-A3B 旗舰精析）",
       "study.copied": "已复制词卡",
       "study.noSpeech": "当前浏览器不支持语音合成",
+      "speech.noVoice": "没有可用的{0}语音，所以没有朗读。可以在系统的语音设置里添加。",
       "study.slowReading": "0.7x 慢读跟读中…",
       "study.speechBlocked": "语音播放受限",
       "study.loadingFlagship": "35B 旗舰拆解中…",

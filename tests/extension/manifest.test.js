@@ -100,3 +100,17 @@ test("注释模式的词表数据文件齐全, 合计不超过 1 MB", () => {
   assert.ok(words > 0 && words <= 1024 * 1024, "词表合计 " + words + " 字节");
   assert.ok(fs.existsSync(path.join(EXT, "annotate.js")));
 });
+
+test("手动注入内容脚本时用 manifest 里的文件列表, background 里不再写死", () => {
+  const { contentScriptFiles } = require(path.join(EXT, "bg/core.js"));
+  const declared = manifest.content_scripts[0];
+  assert.deepEqual(contentScriptFiles(manifest), { js: declared.js, css: declared.css });
+  assert.deepEqual(contentScriptFiles(manifest).js.slice(0, 2), ["i18n.js", "speech.js"], "speech.js loads before content.js");
+  // A copy of the list next to the injection is what let speech.js go missing there before.
+  const sources = [path.join(EXT, "background.js"), ...fs.readdirSync(path.join(EXT, "bg")).map((f) => path.join(EXT, "bg", f))];
+  for (const file of sources) {
+    const text = fs.readFileSync(file, "utf8");
+    assert.ok(!/files:\s*\[\s*"(i18n|speech|content)\.(js|css)"/.test(text), path.basename(file) + " lists content script files by hand");
+  }
+  assert.deepEqual(contentScriptFiles({}), { js: ["i18n.js", "speech.js", "content.js"], css: ["content.css"] });
+});
