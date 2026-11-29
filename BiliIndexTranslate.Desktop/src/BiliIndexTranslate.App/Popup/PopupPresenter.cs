@@ -250,6 +250,7 @@ internal sealed class PopupPresenter : IDisposable
         _lastSide = null;
         _lastWindowRect = null;
         if (_window.IsVisible) _window.Hide();
+        _window.ClearTransientMessages();
         _window.ResetOpacity();
         PublishRects();
     }
@@ -280,11 +281,14 @@ internal sealed class PopupPresenter : IDisposable
         _log.Info("speech", $"speak original (lang {lang}{(slow ? ", slow" : string.Empty)}, {source.Length} chars)");
         switch (_speech.TrySpeak(source, lang, slow))
         {
+            case SpeakResult.Started:
+                owner.ClearNotice();
+                break;
             case SpeakResult.NoVoice:
-                owner.FlashMessage(SpeechMessages.NoVoice(lang));
+                owner.ShowNotice(SpeechMessages.NoVoice(lang));
                 break;
             case SpeakResult.Failed:
-                owner.FlashMessage(Loc.T("Popup_SpeechUnavailable"));
+                owner.ShowNotice(Loc.T("Popup_SpeechUnavailable"));
                 break;
         }
     }

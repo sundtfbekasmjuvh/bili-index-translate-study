@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
@@ -8,11 +10,12 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using BiliIndexTranslate.App.Native;
 using BiliIndexTranslate.App.Vocabulary;
 using BiliIndexTranslate.Core.Geometry;
-using BiliIndexTranslate.Core.Study;
 using BiliIndexTranslate.Core.Localization;
+using BiliIndexTranslate.Core.Study;
 using BiliIndexTranslate.Core.Translation;
 using BiliIndexTranslate.App.Localization;
 
@@ -27,9 +30,19 @@ public partial class StudyCardWindow : Window, IPopupSurface
 {
     public const double ShadowMarginLogical = 14;
 
+    private const int ShortFlashMs = 1500;
+    private const int CopyIconResetMs = 1200;
+
     private readonly SpeechPlayer _speech;
     private readonly HashSet<int> _revealedIndices = new();
     private readonly bool _animations = SystemParameters.ClientAreaAnimation && RenderCapability.Tier > 0;
+    private readonly TransientCaption _caption = new();
+    private readonly DispatcherTimer _captionTimer = new() { Interval = TimeSpan.FromMilliseconds(ShortFlashMs) };
+    private int _captionFlashGen;
+    private readonly TransientCaption _notice = new();
+    private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromMilliseconds(PopupWindow.NoticeDurationMs) };
+    private int _noticeGen;
+    private readonly DispatcherTimer _copyIconTimer = new() { Interval = TimeSpan.FromMilliseconds(CopyIconResetMs) };
 
     private StudyDeck? _deck;
     private string? _model;
@@ -44,13 +57,15 @@ public partial class StudyCardWindow : Window, IPopupSurface
     private bool _dragging;
     private Point _dragStart;
     private PxPoint _dragOrigin;
-    private string? _captionBeforeFlash;
 
     /// <param name="speech">Shared with the selection card, so starting one voice purges the other. Owned (and disposed) by the app host.</param>
     internal StudyCardWindow(SpeechPlayer speech)
     {
         _speech = speech;
         InitializeComponent();
+        _captionTimer.Tick += OnCaptionTimerTick;
+        _noticeTimer.Tick += OnNoticeTimerTick;
+        _copyIconTimer.Tick += OnCopyIconTimerTick;
         HeaderBar.MouseLeftButtonDown += OnHeaderMouseDown;
         HeaderBar.MouseMove += OnHeaderMouseMove;
         HeaderBar.MouseLeftButtonUp += OnHeaderMouseUp;
@@ -128,8 +143,8 @@ public partial class StudyCardWindow : Window, IPopupSurface
         LoadingPanel.Visibility = Visibility.Visible;
         ErrorPanel.Visibility = Visibility.Collapsed;
         DeckPanel.Visibility = Visibility.Collapsed;
-        Caption.Text = Loc.T(PreferFlagshipModel ? "Study_LoadingFlagship" : "Study_LoadingBalanced");
-        _captionBeforeFlash = null;
+        ClearNotice();
+        SetCaption(Loc.T(PreferFlagshipModel ? "Study_LoadingFlagship" : "Study_LoadingBalanced"));
         StartLoadingPulse();
     }
 
@@ -191,13 +206,16 @@ public partial class StudyCardWindow : Window, IPopupSurface
         ErrorMessage.Text = ErrorText.Message(error, Loc.Instance.Language);
         ErrorHint.Text = hint ?? string.Empty;
         ErrorHint.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
-        Caption.Text = error.Route == RequestRoute.Relay ? "relay" : string.Empty;
+        ClearNotice();
+        SetCaption(error.Route == RequestRoute.Relay ? "relay" : string.Empty);
     }
 
     public void ClearState()
     {
         StopLoadingPulse();
         _speech.Stop();
+        _copyIconTimer.Stop();
+        CopyCardButton.Content = "\uE8C8";
         CurrentSource = null;
         _deck = null;
         _model = null;
@@ -211,8 +229,8 @@ public partial class StudyCardWindow : Window, IPopupSurface
         ChipPanel.Children.Clear();
         CollocationPanel.Children.Clear();
         ExampleSourceText.Inlines.Clear();
-        Caption.Text = string.Empty;
-        _captionBeforeFlash = null;
+        ClearNotice();
+        SetCaption(string.Empty);
     }
 
     private void SyncHeaderPills()
@@ -265,6 +283,7 @@ public partial class StudyCardWindow : Window, IPopupSurface
             {
                 if (_cardIndex == idx) return;
                 _speech.Stop();
+                ClearNotice();
                 _cardIndex = idx;
                 BodyScroll.ScrollToTop();
                 RenderCurrentCard(forceFullRebuild: true);
@@ -283,8 +302,7 @@ public partial class StudyCardWindow : Window, IPopupSurface
         if (_deck.IsStreaming) parts.Add(Loc.T("Study_LoadingMore"));
         else if (_isCached) parts.Add(Loc.T("Caption_Instant"));
         else if (_route is { } r) parts.Add(r == RequestRoute.Relay ? "relay" : "direct");
-        Caption.Text = string.Join(" · ", parts);
-        _captionBeforeFlash = null;
+        SetCaption(string.Join(" · ", parts));
     }
 
     private void RenderCurrentCard(bool forceFullRebuild)
@@ -449,7 +467,9 @@ public partial class StudyCardWindow : Window, IPopupSurface
                 {
                     var result = _speech.TrySpeak(phrase, _deck?.SourceLanguage);
                     if (result != SpeakResult.Started)
-                        FlashCaption(SpeechMessages.For(result, _deck?.SourceLanguage));
+                        ShowNotice(SpeechMessages.For(result, _deck?.SourceLanguage));
+                    else
+                        ClearNotice();
                 };
                 CollocationPanel.Children.Add(btn);
             }
@@ -657,13 +677,8 @@ public partial class StudyCardWindow : Window, IPopupSurface
             Clipboard.SetDataObject(text, false);
             CopyCardButton.Content = "\uE73E";
             FlashCaption(Loc.T("Study_Copied"));
-            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
-            timer.Tick += (_, _) =>
-            {
-                timer.Stop();
-                CopyCardButton.Content = "\uE8C8";
-            };
-            timer.Start();
+            _copyIconTimer.Stop();
+            _copyIconTimer.Start();
         }
         catch
         {
@@ -705,6 +720,7 @@ public partial class StudyCardWindow : Window, IPopupSurface
     {
         if (_deck is null || _deck.Cards.Count <= 1) return;
         _speech.Stop();
+        ClearNotice();
         var n = _deck.Cards.Count;
         _cardIndex = (_cardIndex + delta + n) % n;
         BodyScroll.ScrollToTop();
@@ -720,9 +736,12 @@ public partial class StudyCardWindow : Window, IPopupSurface
         var card = _deck.Cards[Math.Clamp(_cardIndex, 0, _deck.Cards.Count - 1)];
         var result = _speech.TrySpeak(card.Term, _deck.SourceLanguage, slow);
         if (result != SpeakResult.Started)
-            FlashCaption(SpeechMessages.For(result, _deck.SourceLanguage));
-        else if (slow)
-            FlashCaption(Loc.T("Study_SlowReading"));
+        {
+            ShowNotice(SpeechMessages.For(result, _deck.SourceLanguage));
+            return;
+        }
+        ClearNotice();
+        if (slow) FlashCaption(Loc.T("Study_SlowReading"));
     }
 
     private void OnSpeakExampleClick(object sender, RoutedEventArgs e) => SpeakExample(slow: false);
@@ -735,23 +754,79 @@ public partial class StudyCardWindow : Window, IPopupSurface
         if (card.Example is not { } ex) return;
         var result = _speech.TrySpeak(ex.Source, _deck.SourceLanguage, slow);
         if (result != SpeakResult.Started)
-            FlashCaption(SpeechMessages.For(result, _deck.SourceLanguage));
-        else if (slow)
-            FlashCaption(Loc.T("Study_SlowExample"));
+        {
+            ShowNotice(SpeechMessages.For(result, _deck.SourceLanguage));
+            return;
+        }
+        ClearNotice();
+        if (slow) FlashCaption(Loc.T("Study_SlowExample"));
+    }
+
+    private void SetCaption(string? text)
+    {
+        _captionTimer.Stop();
+        Caption.Text = _caption.SetBase(text);
     }
 
     private void FlashCaption(string message)
     {
-        _captionBeforeFlash ??= Caption.Text;
-        Caption.Text = message;
-        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
-        timer.Tick += (_, _) =>
+        _captionFlashGen = _caption.Flash(message);
+        Caption.Text = _caption.Current;
+        _captionTimer.Stop();
+        _captionTimer.Interval = TimeSpan.FromMilliseconds(ShortFlashMs);
+        _captionTimer.Start();
+    }
+
+    private void OnCaptionTimerTick(object? sender, EventArgs e)
+    {
+        _captionTimer.Stop();
+        if (_caption.Expire(_captionFlashGen))
+            Caption.Text = _caption.Current;
+    }
+
+    private void ShowNotice(string message, int durationMs = PopupWindow.NoticeDurationMs)
+    {
+        _noticeGen = _notice.Flash(message);
+        NoticeText.Text = _notice.Current;
+        AutomationProperties.SetName(NoticeText, _notice.Current);
+        NoticeBanner.Visibility = Visibility.Visible;
+        _noticeTimer.Stop();
+        _noticeTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(500, durationMs));
+        _noticeTimer.Start();
+        RaiseLiveRegionChanged(NoticeText);
+    }
+
+    private void ClearNotice()
+    {
+        _noticeTimer.Stop();
+        _notice.ClearFlash();
+        NoticeBanner.Visibility = Visibility.Collapsed;
+        NoticeText.Text = string.Empty;
+        AutomationProperties.SetName(NoticeText, string.Empty);
+    }
+
+    private void OnNoticeTimerTick(object? sender, EventArgs e)
+    {
+        _noticeTimer.Stop();
+        if (_notice.Expire(_noticeGen))
         {
-            timer.Stop();
-            Caption.Text = _captionBeforeFlash ?? string.Empty;
-            _captionBeforeFlash = null;
-        };
-        timer.Start();
+            NoticeBanner.Visibility = Visibility.Collapsed;
+            NoticeText.Text = string.Empty;
+            AutomationProperties.SetName(NoticeText, string.Empty);
+        }
+    }
+
+    private void OnCopyIconTimerTick(object? sender, EventArgs e)
+    {
+        _copyIconTimer.Stop();
+        CopyCardButton.Content = "\uE8C8";
+    }
+
+    private static void RaiseLiveRegionChanged(UIElement element)
+    {
+        if (!AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged)) return;
+        var peer = UIElementAutomationPeer.FromElement(element) ?? UIElementAutomationPeer.CreatePeerForElement(element);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
@@ -832,6 +907,9 @@ public partial class StudyCardWindow : Window, IPopupSurface
 
     protected override void OnClosed(EventArgs e)
     {
+        _captionTimer.Stop();
+        _noticeTimer.Stop();
+        _copyIconTimer.Stop();
         _speech.Stop();
         base.OnClosed(e);
     }
