@@ -112,5 +112,5 @@ test("手动注入内容脚本时用 manifest 里的文件列表, background 里
     const text = fs.readFileSync(file, "utf8");
     assert.ok(!/files:\s*\[\s*"(i18n|speech|content)\.(js|css)"/.test(text), path.basename(file) + " lists content script files by hand");
   }
-  assert.deepEqual(contentScriptFiles({}), { js: ["i18n.js", "speech.js", "content.js"], css: ["content.css"] });
+  assert.deepEqual(contentScriptFiles({}), { js: ["i18n.js", "speech.js", "content/snip.js", "content/immersive.js", "content.js"], css: ["content.css"] });
 });

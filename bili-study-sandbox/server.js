@@ -10,12 +10,32 @@ const PORT = Number(process.env.PORT) || 3001;
 const HOST = process.env.HOST || "127.0.0.1";
 const EXT_DIR = path.resolve(__dirname, "../bili-index-translate");
 const DEMO_HTML = path.join(__dirname, "index.html");
-const EXT_FILES = {
-  "/ext/content.css": { name: "content.css", type: "text/css; charset=utf-8" },
-  "/ext/i18n.js": { name: "i18n.js", type: "application/javascript; charset=utf-8" },
-  "/ext/content.js": { name: "content.js", type: "application/javascript; charset=utf-8" },
-  "/ext/icons/icon32.png": { name: "icons/icon32.png", type: "image/png" }
-};
+const MANIFEST_FILE = path.join(EXT_DIR, "manifest.json");
+const CONTENT_SCRIPTS_PLACEHOLDER = "<!-- ext:content-scripts -->";
+
+// The extension files the demo page may fetch: the content scripts and stylesheets the manifest injects, in the
+// manifest's own list, and the icon. The paths come only from the manifest, never from the request.
+function buildExtFiles(manifest) {
+  const entry = ((manifest && manifest.content_scripts) || [])[0] || {};
+  const files = new Map([["/ext/icons/icon32.png", { name: "icons/icon32.png", type: "image/png" }]]);
+  for (const name of Array.isArray(entry.css) ? entry.css : []) {
+    files.set("/ext/" + name, { name, type: "text/css; charset=utf-8" });
+  }
+  for (const name of Array.isArray(entry.js) ? entry.js : []) {
+    files.set("/ext/" + name, { name, type: "application/javascript; charset=utf-8" });
+  }
+  return files;
+}
+
+// The demo page's content scripts, as <script> tags in the manifest's order.
+function renderIndex(html, manifest) {
+  const entry = ((manifest && manifest.content_scripts) || [])[0] || {};
+  const tags = (Array.isArray(entry.js) ? entry.js : []).map((name) => `<script src="ext/${name}"></script>`);
+  return html.replace(CONTENT_SCRIPTS_PLACEHOLDER, tags.join("\n  "));
+}
+
+const EXT_MANIFEST = JSON.parse(fs.readFileSync(MANIFEST_FILE, "utf8"));
+const EXT_FILES = buildExtFiles(EXT_MANIFEST);
 
 const DEFAULT_BASE = "https://index-translate.bilibili.com/v1";
 const DEFAULT_KEY = "bili";
@@ -179,12 +199,12 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(fs.readFileSync(DEMO_HTML, "utf8"));
+      res.end(renderIndex(fs.readFileSync(DEMO_HTML, "utf8"), EXT_MANIFEST));
       return;
     }
 
-    // The extension files the demo page uses: the content script, its stylesheet, the interface text it needs and the icon.
-    const extFile = req.method === "GET" ? EXT_FILES[url.pathname] : undefined;
+    // The extension files the demo page uses (see buildExtFiles).
+    const extFile = req.method === "GET" ? EXT_FILES.get(url.pathname) : undefined;
     if (extFile) {
       res.writeHead(200, { "Content-Type": extFile.type, "Cache-Control": "no-store" });
       res.end(fs.readFileSync(path.join(EXT_DIR, extFile.name)));
@@ -510,9 +530,13 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`[bili-study-demo] listening on http://${HOST}:${PORT}`);
-  if (!LOCAL_ONLY) {
-    console.warn(`[bili-study-demo] WARNING: listening on ${HOST}, so anyone on your network can use the API keys configured on this server through this service.`);
-  }
-});
+if (require.main === module) {
+  server.listen(PORT, HOST, () => {
+    console.log(`[bili-study-demo] listening on http://${HOST}:${PORT}`);
+    if (!LOCAL_ONLY) {
+      console.warn(`[bili-study-demo] WARNING: listening on ${HOST}, so anyone on your network can use the API keys configured on this server through this service.`);
+    }
+  });
+}
+
+module.exports = { buildExtFiles, renderIndex, CONTENT_SCRIPTS_PLACEHOLDER };
