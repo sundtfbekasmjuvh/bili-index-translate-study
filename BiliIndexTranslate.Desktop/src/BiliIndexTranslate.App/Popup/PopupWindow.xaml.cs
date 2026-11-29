@@ -7,9 +7,11 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using BiliIndexTranslate.App.Native;
 using BiliIndexTranslate.App.Vocabulary;
 using BiliIndexTranslate.Core.Geometry;
+using BiliIndexTranslate.Core.Localization;
 using BiliIndexTranslate.Core.Selection;
 using BiliIndexTranslate.Core.Translation;
 using BiliIndexTranslate.App.Localization;
@@ -26,9 +28,21 @@ public partial class PopupWindow : Window, IPopupSurface
     /// <summary>Logical margin around the card reserved for the shadow (matches Root.Margin in XAML).</summary>
     public const double ShadowMarginLogical = 14;
 
+    /// <summary>Default visibility duration for full-width actionable notices (e.g. missing TTS voice).</summary>
+    public const int NoticeDurationMs = 5000;
+
+    private const int ShortFlashMs = 1500;
     private const double ParagraphFontSize = 15;
     private const double CompactFontSize = 20;
     private const double OriginalFontSize = 12.5;
+
+    private readonly TransientCaption _caption = new();
+    private readonly DispatcherTimer _captionTimer = new() { Interval = TimeSpan.FromMilliseconds(ShortFlashMs) };
+    private int _captionFlashGen;
+
+    private readonly TransientCaption _notice = new();
+    private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromMilliseconds(NoticeDurationMs) };
+    private int _noticeGen;
 
     private double _textScale = 1.0;
     private ReadingLayout _layout = ReadingLayout.Paragraph;
@@ -41,6 +55,8 @@ public partial class PopupWindow : Window, IPopupSurface
     public PopupWindow()
     {
         InitializeComponent();
+        _captionTimer.Tick += OnCaptionTimerTick;
+        _noticeTimer.Tick += OnNoticeTimerTick;
         Card.MouseEnter += (_, _) => SetControlsVisible(true);
         Card.MouseLeave += (_, _) => SetControlsVisible(IsPinned);
         Card.MouseLeftButtonDown += OnCardMouseDown;
@@ -118,7 +134,8 @@ public partial class PopupWindow : Window, IPopupSurface
         SpeakButton.Visibility = Visibility.Collapsed;
         SaveWordButton.Visibility = Visibility.Collapsed;
         SetStudyOpen(false);
-        Caption.Text = caption ?? string.Empty;
+        ClearNotice();
+        SetCaption(caption);
         CopyButton.IsEnabled = false;
         PinButton.IsEnabled = false;
         AutomationProperties.SetName(TranslationText, string.Empty);
@@ -147,7 +164,8 @@ public partial class PopupWindow : Window, IPopupSurface
         SpeakButton.Visibility = StudyButton.Visibility;
         SaveWordButton.Visibility = hasSource && !partial ? Visibility.Visible : Visibility.Collapsed;
         if (hasSource && !partial) RefreshVocabularyStar();
-        Caption.Text = caption ?? string.Empty;
+        ClearNotice();
+        SetCaption(caption);
         CopyButton.IsEnabled = !partial;
         PinButton.IsEnabled = !partial && !IsPinned;
         OriginalPanel.Visibility = (_showOriginal || snapshot.Origin == SelectionOrigin.ScreenSnip) && hasSource
@@ -196,7 +214,8 @@ public partial class PopupWindow : Window, IPopupSurface
         SpeakButton.Visibility = Visibility.Collapsed;
         SaveWordButton.Visibility = Visibility.Collapsed;
         SetStudyOpen(false);
-        Caption.Text = caption ?? string.Empty;
+        ClearNotice();
+        SetCaption(caption);
         CopyButton.IsEnabled = false;
         PinButton.IsEnabled = false;
         ApplyTypography();
@@ -229,7 +248,7 @@ public partial class PopupWindow : Window, IPopupSurface
         Card.Cursor = pinned ? Cursors.SizeAll : null;
         if (pinned)
         {
-            Caption.Text = Loc.T("Popup_PinnedCaption");
+            SetCaption(Loc.T("Popup_PinnedCaption"));
             SetControlsVisible(true);
         }
     }
@@ -326,23 +345,87 @@ public partial class PopupWindow : Window, IPopupSurface
         }
     }
 
-    private string? _captionBeforeFlash;
-
-    /// <summary>Briefly replaces the caption with a short message.</summary>
-    public void FlashMessage(string text) => FlashCaption(text);
+    private void SetCaption(string? text)
+    {
+        _captionTimer.Stop();
+        Caption.Text = _caption.SetBase(text);
+    }
 
     private void FlashCaption(string text)
     {
-        _captionBeforeFlash ??= Caption.Text;
-        Caption.Text = text;
-        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
-        timer.Tick += (_, _) =>
+        _captionFlashGen = _caption.Flash(text);
+        Caption.Text = _caption.Current;
+        _captionTimer.Stop();
+        _captionTimer.Interval = TimeSpan.FromMilliseconds(ShortFlashMs);
+        _captionTimer.Start();
+    }
+
+    private void OnCaptionTimerTick(object? sender, EventArgs e)
+    {
+        _captionTimer.Stop();
+        if (_caption.Expire(_captionFlashGen))
+            Caption.Text = _caption.Current;
+    }
+
+    /// <summary>
+    /// Shows a full-width, wrapped notice strip below the footer (for actionable messages such as a missing TTS voice).
+    /// Constrains the notice width to the card's current content width so short cards do not jump horizontally.
+    /// </summary>
+    public void ShowNotice(string text, int durationMs = NoticeDurationMs)
+    {
+        const double iconColumnDip = 18;
+        var cardMax = double.IsFinite(Card.MaxWidth) ? Card.MaxWidth : 440;
+        var maxNotice = Math.Max(80, cardMax - CardGrid.Margin.Left - CardGrid.Margin.Right - 2 - iconColumnDip);
+        var current = CardGrid.ActualWidth > 0 ? CardGrid.ActualWidth - iconColumnDip : maxNotice;
+        var minNotice = Math.Min(180, maxNotice);
+        NoticeText.MaxWidth = Math.Clamp(current, minNotice, maxNotice);
+
+        _noticeGen = _notice.Flash(text);
+        NoticeText.Text = _notice.Current;
+        AutomationProperties.SetName(NoticeText, _notice.Current);
+        NoticeBanner.Visibility = Visibility.Visible;
+
+        _noticeTimer.Stop();
+        _noticeTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(500, durationMs));
+        _noticeTimer.Start();
+        RaiseLiveRegionChanged(NoticeText);
+    }
+
+    /// <summary>Hides any active notice strip and cancels its timer.</summary>
+    public void ClearNotice()
+    {
+        _noticeTimer.Stop();
+        _notice.ClearFlash();
+        NoticeBanner.Visibility = Visibility.Collapsed;
+        NoticeText.Text = string.Empty;
+        AutomationProperties.SetName(NoticeText, string.Empty);
+    }
+
+    /// <summary>Stops active flash/notice timers and restores the steady card footer (called on hide/close).</summary>
+    public void ClearTransientMessages()
+    {
+        ClearNotice();
+        _captionTimer.Stop();
+        if (_caption.ClearFlash())
+            Caption.Text = _caption.Current;
+    }
+
+    private void OnNoticeTimerTick(object? sender, EventArgs e)
+    {
+        _noticeTimer.Stop();
+        if (_notice.Expire(_noticeGen))
         {
-            timer.Stop();
-            Caption.Text = _captionBeforeFlash ?? string.Empty;
-            _captionBeforeFlash = null;
-        };
-        timer.Start();
+            NoticeBanner.Visibility = Visibility.Collapsed;
+            NoticeText.Text = string.Empty;
+            AutomationProperties.SetName(NoticeText, string.Empty);
+        }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _captionTimer.Stop();
+        _noticeTimer.Stop();
+        base.OnClosed(e);
     }
 
     private void OnPinClick(object sender, RoutedEventArgs e)

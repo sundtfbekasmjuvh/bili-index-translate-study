@@ -30,6 +30,7 @@
           <RowDefinition Height="*" />     <!-- translation -->
           <RowDefinition Height="Auto" />  <!-- original text -->
           <RowDefinition Height="Auto" />  <!-- footer -->
+          <RowDefinition Height="Auto" />  <!-- speech / action notice -->
         </Grid.RowDefinitions>
 
         <!-- Loading -->
@@ -82,7 +83,7 @@
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
-          <TextBlock x:Name="Caption" Grid.Column="0" Foreground="{DynamicResource Popup.TextFaint}" FontSize="11" VerticalAlignment="Center" FontFamily="{StaticResource Ui.FontFamily}" />
+          <TextBlock x:Name="Caption" Grid.Column="0" Foreground="{DynamicResource Popup.TextFaint}" FontSize="11" VerticalAlignment="Center" FontFamily="{StaticResource Ui.FontFamily}" TextTrimming="CharacterEllipsis" Margin="0,0,6,0" />
           <Button x:Name="StudyButton" Grid.Column="1" Style="{StaticResource TextActionButton}" Padding="7,2" Margin="6,0,2,0"
                   Visibility="Collapsed" VerticalAlignment="Center"
                   ToolTip="{loc:Tr Popup_StudyTip}"
@@ -101,6 +102,27 @@
             <Button x:Name="CloseButton" Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{loc:Tr Popup_Close}" Click="OnCloseClick" AutomationProperties.Name="{loc:Tr Common_Close}" />
           </StackPanel>
         </Grid>
+
+        <!-- Notice (long / actionable feedback such as a missing TTS voice) -->
+        <Border x:Name="NoticeBanner" Grid.Row="4" Visibility="Collapsed"
+                BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="0,1,0,0"
+                Margin="0,6,0,0" Padding="0,6,0,0">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="&#xE946;" FontFamily="{StaticResource Icon.FontFamily}"
+                       FontSize="11.5" Foreground="{DynamicResource Popup.TextSecondary}"
+                       VerticalAlignment="Top" Margin="0,2,6,0" />
+            <TextBlock x:Name="NoticeText" Grid.Column="1"
+                       Foreground="{DynamicResource Popup.TextSecondary}"
+                       FontFamily="{StaticResource Ui.FontFamily}"
+                       FontSize="11.5" LineHeight="16.5"
+                       TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" />
+          </Grid>
+        </Border>
       </Grid>
     </Border>
   </Grid>
