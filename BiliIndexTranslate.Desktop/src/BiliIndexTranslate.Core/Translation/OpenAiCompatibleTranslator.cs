@@ -7,8 +7,9 @@ using BiliIndexTranslate.Core.Localization;
 namespace BiliIndexTranslate.Core.Translation;
 
 /// <summary>
-/// One request → one result or one <see cref="TranslationError"/>. No retries, no route switching:
-/// if the direct endpoint answers 412 the error says so and points at the relay toggle.
+/// One request → one result or one <see cref="TranslationError"/>. No route switching: if the direct endpoint
+/// answers 412 the error says so and points at the relay toggle. Only rate limits and temporary server errors
+/// are retried, on the same route (see <see cref="HttpRetry"/>).
 /// Speaks the OpenAI chat-completions format, the DeepLX translate format, or a custom template,
 /// as the request's <see cref="TranslationRequest.Format"/> asks; transport and error handling are shared.
 /// </summary>
@@ -16,11 +17,13 @@ public sealed class OpenAiCompatibleTranslator
 {
     private readonly ITranslationTransport _transport;
     private readonly TimeSpan _timeout;
+    private readonly HttpRetry _retry;
 
-    public OpenAiCompatibleTranslator(ITranslationTransport transport, TimeSpan? timeout = null)
+    public OpenAiCompatibleTranslator(ITranslationTransport transport, TimeSpan? timeout = null, HttpRetry? retry = null)
     {
         _transport = transport;
         _timeout = timeout ?? TimeSpan.FromSeconds(20);
+        _retry = retry ?? new HttpRetry();
     }
 
     /// <param name="onPartial">
@@ -74,56 +77,65 @@ public sealed class OpenAiCompatibleTranslator
         var requestUri = customRequest?.Url ?? endpoint.ChatCompletionsUrl;
         var sw = Stopwatch.StartNew();
         TransportResponse response;
+        var retries = 0;
+        var lineHandedOver = false; // once a streamed line has reached the caller the request is never sent again
         try
         {
-            if (customRequest is not null)
+            var outcome = await _retry.RunAsync(async () =>
             {
-                response = await ((IRawTranslationTransport)_transport).SendAsync(customRequest.Method, customRequest.Url, customRequest.Headers, customRequest.Body, _timeout, ct).ConfigureAwait(false);
-            }
-            else if (canStream && _transport is ISseTranslationTransport sse)
-            {
-                response = await sse.PostSseAsync(
-                    endpoint.ChatCompletionsUrl,
-                    apiKey,
-                    body,
-                    _timeout,
-                    dataJson =>
-                    {
-                        var delta = ChatCompletionParser.ReadStreamDelta(dataJson, out var streamError);
-                        if (streamError is not null) throw ChatCompletionParser.StreamFailure(streamError, route);
-                        if (delta.Length == 0) return;
-                        streamedContent.Append(delta);
-                        var visible = ChatCompletionParser.VisibleStreamingText(streamedContent.ToString());
-                        if (visible.Length == 0 || string.Equals(visible, lastShown, StringComparison.Ordinal)) return;
-                        lastShown = visible;
-                        onPartial!(visible);
-                    },
-                    ct).ConfigureAwait(false);
-            }
-            else
-            {
-                response = await _transport.PostJsonAsync(endpoint.ChatCompletionsUrl, apiKey, body, _timeout, ct).ConfigureAwait(false);
-            }
+                if (customRequest is not null)
+                {
+                    return await ((IRawTranslationTransport)_transport).SendAsync(customRequest.Method, customRequest.Url, customRequest.Headers, customRequest.Body, _timeout, ct).ConfigureAwait(false);
+                }
+                if (canStream && _transport is ISseTranslationTransport sse)
+                {
+                    return await sse.PostSseAsync(
+                        endpoint.ChatCompletionsUrl,
+                        apiKey,
+                        body,
+                        _timeout,
+                        dataJson =>
+                        {
+                            lineHandedOver = true;
+                            var delta = ChatCompletionParser.ReadStreamDelta(dataJson, out var streamError);
+                            if (streamError is not null) throw ChatCompletionParser.StreamFailure(streamError, route);
+                            if (delta.Length == 0) return;
+                            streamedContent.Append(delta);
+                            var visible = ChatCompletionParser.VisibleStreamingText(streamedContent.ToString());
+                            if (visible.Length == 0 || string.Equals(visible, lastShown, StringComparison.Ordinal)) return;
+                            lastShown = visible;
+                            onPartial!(visible);
+                        },
+                        ct).ConfigureAwait(false);
+                }
+                return await _transport.PostJsonAsync(endpoint.ChatCompletionsUrl, apiKey, body, _timeout, ct).ConfigureAwait(false);
+            }, ct, () => !lineHandedOver, n => retries = n).ConfigureAwait(false);
+            response = outcome.Response;
+            retries = outcome.Retries;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw new TranslationException(ErrorText.Cancelled(route));
         }
+        catch (TranslationException ex) when (retries > 0 && ex.Error.Retries == 0 && ex.Error.Kind != TranslationErrorKind.Cancelled)
+        {
+            throw new TranslationException(ex.Error with { Retries = retries }); // an error inside a retried stream
+        }
         catch (OperationCanceledException)
         {
-            throw new TranslationException(ErrorText.Timeout(_timeout, route));
+            throw new TranslationException(ErrorText.Timeout(_timeout, route) with { Retries = retries });
         }
         catch (TimeoutException)
         {
-            throw new TranslationException(ErrorText.Timeout(_timeout, route));
+            throw new TranslationException(ErrorText.Timeout(_timeout, route) with { Retries = retries });
         }
         catch (Exception ex) when (ex is HttpRequestException or SocketException)
         {
-            throw new TranslationException(NetworkFailure.Describe(ex, requestUri, route, _transport));
+            throw new TranslationException(NetworkFailure.Describe(ex, requestUri, route, _transport) with { Retries = retries });
         }
         catch (Exception ex) when (ex is not TranslationException)
         {
-            throw new TranslationException(ErrorText.RequestFailed(ex, route));
+            throw new TranslationException(ErrorText.RequestFailed(ex, route) with { Retries = retries });
         }
         sw.Stop();
 
@@ -135,7 +147,7 @@ public sealed class OpenAiCompatibleTranslator
                 ApiFormat.Custom => CustomApiProtocol.ReadErrorText(custom!, response.Body),
                 _ => ExtractErrorDetail(response),
             };
-            throw new TranslationException(ErrorText.HttpFailure(response.StatusCode, detail, route));
+            throw new TranslationException(ErrorText.HttpFailure(response.StatusCode, detail, route) with { Retries = retries });
         }
 
         bool parsed;

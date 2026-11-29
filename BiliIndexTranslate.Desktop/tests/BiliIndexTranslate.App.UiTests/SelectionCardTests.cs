@@ -91,6 +91,22 @@ public class SelectionCardTests
     }
 
     [Fact]
+    public void First_answer_503_is_retried_once_and_the_card_shows_the_translation()
+    {
+        using var ui = new UiSession(Name());
+        ui.Mock.FailFirstChatRequests(1, 503);
+        ui.Guard(() =>
+        {
+            ui.SelectAll();
+            ui.WaitForCardText(Full);
+
+            Assert.Equal(2, ui.Mock.ChatRequests.Count);
+            var logged = Retry.WhileFalse(() => ui.DiagnosticsLog().Contains("retry 1/2 after HTTP 503", StringComparison.Ordinal), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100));
+            Assert.False(logged.TimedOut, "no retry line in the log: " + ui.DiagnosticsLog());
+        });
+    }
+
+    [Fact]
     public void Speak_button_appears_on_the_final_card_and_logs_one_request()
     {
         using var ui = new UiSession(Name());

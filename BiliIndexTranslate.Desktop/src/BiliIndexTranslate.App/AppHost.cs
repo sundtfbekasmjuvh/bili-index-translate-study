@@ -99,9 +99,9 @@ internal sealed class AppHost : IDisposable
         _openDiagnostics = openDiagnostics;
         _store = new SettingsStore(Path.Combine(dataDir, "settings.json"), new DpapiSecretProtector());
         _vocabulary = new VocabularyStore(Path.Combine(dataDir, "vocabulary.json"), _log);
-        _translator = new OpenAiCompatibleTranslator(_transport, TimeSpan.FromSeconds(20));
-        _studyService = new StudyCardService(_transport, TimeSpan.FromSeconds(30));
-        _visionService = new VisionTranslationService(_transport, TimeSpan.FromSeconds(35));
+        _translator = new OpenAiCompatibleTranslator(_transport, TimeSpan.FromSeconds(20), new HttpRetry(log: m => _log.Info("translate", m)));
+        _studyService = new StudyCardService(_transport, TimeSpan.FromSeconds(30), new HttpRetry(log: m => _log.Info("study", m)));
+        _visionService = new VisionTranslationService(_transport, TimeSpan.FromSeconds(35), new HttpRetry(log: m => _log.Info("vision", m)));
         _coordinator = new TranslationCoordinator(_translator, _cache, Post, _timings, _log, maxConcurrency: 2, postPartial: PostBackground);
         _theme = new ThemeManager(app) { Log = message => _log.Info("app", "theme: " + message) };
         _monitors.Log = _log;

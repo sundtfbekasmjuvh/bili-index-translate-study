@@ -14,6 +14,12 @@ public static class ErrorText
     /// <summary>The error text in <paramref name="language"/>; the English <see cref="TranslationError.Message"/> when the error has no key.</summary>
     public static string Message(TranslationError error, string? language)
     {
+        var text = Text(error, language);
+        return error.Retries > 0 ? text + " " + UiText.Translate(language, "Err_Retried", error.Retries) : text;
+    }
+
+    private static string Text(TranslationError error, string? language)
+    {
         if (error.TextKey is not { } key || !UiText.English.ContainsKey(key)) return error.Message;
         var args = new object?[error.TextArgs.Count];
         for (var i = 0; i < args.Length; i++)

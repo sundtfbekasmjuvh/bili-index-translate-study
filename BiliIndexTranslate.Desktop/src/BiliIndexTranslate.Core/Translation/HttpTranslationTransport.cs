@@ -65,7 +65,7 @@ public sealed class HttpTranslationTransport : ISseTranslationTransport, IRawTra
             {
                 body = await ReadCappedAsync(stream, cts.Token).ConfigureAwait(false);
             }
-            return new TransportResponse((int)response.StatusCode, body, contentType);
+            return new TransportResponse((int)response.StatusCode, body, contentType, RetryAfterOf(response));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -110,7 +110,7 @@ public sealed class HttpTranslationTransport : ISseTranslationTransport, IRawTra
             {
                 responseBody = await ReadCappedAsync(stream, cts.Token).ConfigureAwait(false);
             }
-            return new TransportResponse((int)response.StatusCode, responseBody, responseType);
+            return new TransportResponse((int)response.StatusCode, responseBody, responseType, RetryAfterOf(response));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -156,17 +156,21 @@ public sealed class HttpTranslationTransport : ISseTranslationTransport, IRawTra
                     if (kind == SseLineKind.Data)
                         onDataLine(data!);
                 }
-                return new TransportResponse(status, string.Empty, contentType);
+                return new TransportResponse(status, string.Empty, contentType, RetryAfterOf(response));
             }
 
             var body = await ReadCappedAsync(stream, cts.Token).ConfigureAwait(false);
-            return new TransportResponse(status, body, contentType);
+            return new TransportResponse(status, body, contentType, RetryAfterOf(response));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             throw new TimeoutException();
         }
     }
+
+    /// <summary>The raw Retry-After value (read as text so a decimal such as "1.5" survives), or null.</summary>
+    private static string? RetryAfterOf(HttpResponseMessage response)
+        => response.Headers.TryGetValues("Retry-After", out var values) && values.FirstOrDefault()?.Trim() is { Length: > 0 } v ? v : null;
 
     private enum SseLineKind { Ignore, Data, Done }
 
