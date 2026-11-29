@@ -135,5 +135,58 @@ public class SelectionCardTests
         });
     }
 
+    [Fact]
+    public void Speak_with_uninstalled_voice_shows_readable_notice_that_stays_and_resets_on_reclick()
+    {
+        using var ui = new UiSession(Name(), customizeSettings: s => s.SourceLanguage = "uk");
+        ui.Guard(() =>
+        {
+            ui.SelectAll();
+            ui.WaitForCardText(Full);
+
+            var cardHwnd = ui.FindCardWindow(includeHidden: false);
+            Assert.NotEqual(IntPtr.Zero, cardHwnd);
+            var widthBefore = ui.Automation.FromHandle(cardHwnd).BoundingRectangle.Width;
+
+            var button = Retry.WhileNull(() => ui.FindInApp("SpeakButton"), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result;
+            Assert.NotNull(button);
+            button.AsButton().Invoke();
+
+            var logged = Retry.WhileFalse(() => ui.DiagnosticsLog().Contains("no voice for uk-UA", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Success;
+            if (!logged)
+            {
+                _output.WriteLine("skipping missing-voice assertions because this machine has a uk-UA voice installed");
+                return;
+            }
+
+            const string expected = "No Ukrainian voice is installed (Windows Settings \u2192 Time & language \u2192 Speech)";
+            var notice = Retry.WhileNull(() => ui.FindInApp("NoticeText"), TimeSpan.FromSeconds(3), TimeSpan.FromMilliseconds(100)).Result;
+            Assert.NotNull(notice);
+            Assert.Equal(expected, notice.Name);
+
+            var cardRect = ui.Automation.FromHandle(cardHwnd).BoundingRectangle;
+            var noticeRect = notice.BoundingRectangle;
+            Assert.True(noticeRect.Width > 0 && noticeRect.Height > 0, $"empty notice bounds: {noticeRect}");
+            Assert.True(noticeRect.Left >= cardRect.Left && noticeRect.Right <= cardRect.Right && noticeRect.Bottom <= cardRect.Bottom,
+                $"notice {noticeRect} extends outside card {cardRect}");
+            Assert.True(cardRect.Width <= widthBefore + 24,
+                $"notice widened the card from {widthBefore} px to {cardRect.Width} px");
+
+            // Must stay readable well past the old 1.2 s flash window, and a second click must reset the timer
+            // rather than letting the first timer clear the notice early.
+            Thread.Sleep(2000);
+            Assert.Equal(expected, ui.FindInApp("NoticeText")?.Name);
+
+            button.AsButton().Invoke();
+            Thread.Sleep(3500);
+            Assert.Equal(expected, ui.FindInApp("NoticeText")?.Name);
+
+            var cleared = Retry.WhileFalse(() => ui.FindInApp("NoticeText") is null,
+                TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(200)).Success;
+            Assert.True(cleared, "notice did not auto-clear after the reset duration");
+        });
+    }
+
     private static string Name([CallerMemberName] string name = "") => name;
 }

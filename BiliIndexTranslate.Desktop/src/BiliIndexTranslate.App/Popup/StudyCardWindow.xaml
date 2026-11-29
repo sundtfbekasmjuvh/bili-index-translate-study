@@ -65,6 +65,7 @@
           <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Slim Draggable Header -->
@@ -279,14 +280,35 @@
           </StackPanel>
         </ScrollViewer>
 
+        <!-- Notice (long / actionable feedback such as a missing TTS voice) -->
+        <Border x:Name="NoticeBanner" Grid.Row="2" Visibility="Collapsed"
+                BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="0,1,0,0"
+                Padding="13,6,13,6">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="&#xE946;" FontFamily="{StaticResource Icon.FontFamily}"
+                       FontSize="11" Foreground="{DynamicResource Popup.TextSecondary}"
+                       VerticalAlignment="Top" Margin="0,2,6,0" />
+            <TextBlock x:Name="NoticeText" Grid.Column="1"
+                       Foreground="{DynamicResource Popup.TextSecondary}"
+                       FontFamily="{StaticResource Ui.FontFamily}"
+                       FontSize="11" LineHeight="16"
+                       TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" />
+          </Grid>
+        </Border>
+
         <!-- Whisper-Quiet Footer -->
-        <Border Grid.Row="2" BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="0,1,0,0" Padding="13,4,13,6">
+        <Border Grid.Row="3" BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="0,1,0,0" Padding="13,4,13,6">
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock x:Name="Caption" Grid.Column="0" Foreground="{DynamicResource Popup.TextFaint}" FontSize="10.5" FontFamily="{StaticResource Ui.FontFamily}" />
+            <TextBlock x:Name="Caption" Grid.Column="0" Foreground="{DynamicResource Popup.TextFaint}" FontSize="10.5" FontFamily="{StaticResource Ui.FontFamily}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
             <TextBlock Grid.Column="1" Text="{loc:Tr Study_Footer}" Foreground="{DynamicResource Popup.TextFaint}" FontSize="10.5" FontFamily="{StaticResource Ui.FontFamily}" />
           </Grid>
         </Border>
