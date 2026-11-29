@@ -37,10 +37,17 @@ public sealed record TranslationError(TranslationErrorKind Kind, string Message,
     /// <summary>What a network failure was aimed at (the address itself is only in <see cref="TextArgs"/>, never in <see cref="Message"/>).</summary>
     public NetworkTarget? Target { get; init; }
 
+    /// <summary>How many times the request was sent again automatically before this error was final (see <see cref="HttpRetry"/>).</summary>
+    public int Retries { get; init; }
+
     /// <summary>Short suggestion rendered under the message, in English; null when there is nothing actionable. See <see cref="Localization.ErrorText.Hint"/>.</summary>
     public string? Hint => Localization.ErrorText.Hint(this, Localization.InterfaceLanguage.English);
 
-    public override string ToString() => StatusCode is { } c ? $"{Kind} {c} via {Route}: {Message}" : $"{Kind} via {Route}: {Message}";
+    public override string ToString()
+    {
+        var text = StatusCode is { } c ? $"{Kind} {c} via {Route}: {Message}" : $"{Kind} via {Route}: {Message}";
+        return Retries > 0 ? $"{text} (retried {Retries}x)" : text;
+    }
 }
 
 public sealed record TranslationRequest(
@@ -86,8 +93,8 @@ public sealed record ImageTranslationResult(
     int GlossaryHitCount = 0,
     bool IsCached = false);
 
-/// <summary>Raw transport reply; separated so the translator can be tested with a fake transport.</summary>
-public sealed record TransportResponse(int StatusCode, string Body, string? ContentType);
+/// <summary>Raw transport reply (<c>RetryAfter</c> is the raw value of the Retry-After header, when there was one); separated so the translator can be tested with a fake transport.</summary>
+public sealed record TransportResponse(int StatusCode, string Body, string? ContentType, string? RetryAfter = null);
 
 public interface ITranslationTransport
 {

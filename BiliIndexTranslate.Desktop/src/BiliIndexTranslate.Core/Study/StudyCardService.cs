@@ -17,14 +17,16 @@ public sealed class StudyCardService
 
     private readonly ITranslationTransport _transport;
     private readonly TimeSpan _timeout;
+    private readonly HttpRetry _retry;
     private readonly object _cacheGate = new();
     private readonly Dictionary<string, LinkedListNode<(string Key, StudyDeckResult Value)>> _cacheMap = new(StringComparer.Ordinal);
     private readonly LinkedList<(string Key, StudyDeckResult Value)> _cacheLru = new();
 
-    public StudyCardService(ITranslationTransport transport, TimeSpan? timeout = null)
+    public StudyCardService(ITranslationTransport transport, TimeSpan? timeout = null, HttpRetry? retry = null)
     {
         _transport = transport;
         _timeout = timeout ?? TimeSpan.FromSeconds(30);
+        _retry = retry ?? new HttpRetry();
     }
 
     public void ClearVolatileCache()
@@ -74,60 +76,70 @@ public sealed class StudyCardService
         var streamedContent = new StringBuilder();
         var lastEmitKey = string.Empty;
 
+        var retries = 0;
+        var lineHandedOver = false; // once a streamed line has reached the caller the request is never sent again
+
         try
         {
-            if (canStream && _transport is ISseTranslationTransport sse)
+            var outcome = await _retry.RunAsync(async () =>
             {
-                response = await sse.PostSseAsync(
-                    endpoint.ChatCompletionsUrl,
-                    effectiveReq.ApiKey,
-                    body,
-                    _timeout,
-                    dataJson =>
-                    {
-                        var delta = ChatCompletionParser.ReadStreamDelta(dataJson, out var streamError);
-                        if (streamError is not null) throw ChatCompletionParser.StreamFailure(streamError, route);
-                        if (delta.Length == 0) return;
-                        streamedContent.Append(delta);
-                        var partial = StudyCardParser.ExtractPartialDeck(streamedContent.ToString(), effectiveReq.Text);
-                        if (partial is null) return;
-                        var key = $"{partial.GrammarNote.Length}:{partial.Cards.Count}";
-                        if (key == lastEmitKey) return;
-                        lastEmitKey = key;
-                        onPartial!(new StudyDeckResult(partial, route, sw.Elapsed.TotalMilliseconds, effectiveModel));
-                    },
-                    ct).ConfigureAwait(false);
-            }
-            else
-            {
-                response = await _transport.PostJsonAsync(endpoint.ChatCompletionsUrl, effectiveReq.ApiKey, body, _timeout, ct).ConfigureAwait(false);
-            }
+                if (canStream && _transport is ISseTranslationTransport sse)
+                {
+                    return await sse.PostSseAsync(
+                        endpoint.ChatCompletionsUrl,
+                        effectiveReq.ApiKey,
+                        body,
+                        _timeout,
+                        dataJson =>
+                        {
+                            lineHandedOver = true;
+                            var delta = ChatCompletionParser.ReadStreamDelta(dataJson, out var streamError);
+                            if (streamError is not null) throw ChatCompletionParser.StreamFailure(streamError, route);
+                            if (delta.Length == 0) return;
+                            streamedContent.Append(delta);
+                            var partial = StudyCardParser.ExtractPartialDeck(streamedContent.ToString(), effectiveReq.Text);
+                            if (partial is null) return;
+                            var key = $"{partial.GrammarNote.Length}:{partial.Cards.Count}";
+                            if (key == lastEmitKey) return;
+                            lastEmitKey = key;
+                            onPartial!(new StudyDeckResult(partial, route, sw.Elapsed.TotalMilliseconds, effectiveModel));
+                        },
+                        ct).ConfigureAwait(false);
+                }
+                return await _transport.PostJsonAsync(endpoint.ChatCompletionsUrl, effectiveReq.ApiKey, body, _timeout, ct).ConfigureAwait(false);
+            }, ct, () => !lineHandedOver, n => retries = n).ConfigureAwait(false);
+            response = outcome.Response;
+            retries = outcome.Retries;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw new TranslationException(ErrorText.Cancelled(route));
         }
+        catch (TranslationException ex) when (retries > 0 && ex.Error.Retries == 0 && ex.Error.Kind != TranslationErrorKind.Cancelled)
+        {
+            throw new TranslationException(ex.Error with { Retries = retries }); // an error inside a retried stream
+        }
         catch (OperationCanceledException)
         {
-            throw new TranslationException(ErrorText.Timeout(_timeout, route));
+            throw new TranslationException(ErrorText.Timeout(_timeout, route) with { Retries = retries });
         }
         catch (TimeoutException)
         {
-            throw new TranslationException(ErrorText.Timeout(_timeout, route));
+            throw new TranslationException(ErrorText.Timeout(_timeout, route) with { Retries = retries });
         }
         catch (Exception ex) when (ex is HttpRequestException or SocketException)
         {
-            throw new TranslationException(NetworkFailure.Describe(ex, endpoint.ChatCompletionsUrl, route, _transport));
+            throw new TranslationException(NetworkFailure.Describe(ex, endpoint.ChatCompletionsUrl, route, _transport) with { Retries = retries });
         }
         catch (Exception ex) when (ex is not TranslationException)
         {
-            throw new TranslationException(ErrorText.RequestFailed(ex, route));
+            throw new TranslationException(ErrorText.RequestFailed(ex, route) with { Retries = retries });
         }
         sw.Stop();
 
         if (response.StatusCode is < 200 or >= 300)
         {
-            throw new TranslationException(ErrorText.HttpFailure(response.StatusCode, null, route));
+            throw new TranslationException(ErrorText.HttpFailure(response.StatusCode, null, route) with { Retries = retries });
         }
 
         if (canStream && string.Equals(response.ContentType, "text/event-stream", StringComparison.OrdinalIgnoreCase))

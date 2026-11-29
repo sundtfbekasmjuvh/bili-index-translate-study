@@ -285,6 +285,31 @@ The walkthrough on 2026-11-06 measured a working set of about 85 MB on a real ma
 
 `tests/BiliIndexTranslate.Core.Tests/VocabularyTests.cs`: `VocabularyEntryTests` (`ForStudyCard` copies every field, `ForSentence` keeps the source language only when it is explicit, identity ignores case and whitespace but not kind or target language, search in text / translation / meaning), `VocabularyStoreTests` (round trip, camelCase JSON with `schemaVersion` and string enums, missing file, a malformed file moved to `vocabulary.json.bad-<time>` with its original bytes, a second malformed file never overwrites the first backup, a newer `schemaVersion` loads read-only and the file stays byte for byte the same, an unreadable file is left alone, no temp file after saving, a failed save keeps the previous file and undoes the change, `Add` / `Toggle` / `Remove` / `RemoveMany` / `Clear` and `Changed`, logs without entry text), `AnkiExportTests` (the six header lines, sentence row, escaping of tab / newline / CR / quote / `<` / `&`, GUID `bit-<id>` stable across exports, sanitized tags, the word Back layout, UTF-8 without BOM, no temp file, temp file removed on failure). `StartupOptionsTests` covers `--vocabulary`. Unit test count after this change: 524 (CI run 45938525609). The UI tests are rows 24 and 25 below. Follow-up: a sentence saved with Source language "auto" stores the language its text clearly shows (`TryDetect`), an explicit setting still wins; Anki language tags keep only the primary subtag of a BCP-47 tag (`ja-JP` → `lang-ja`, `zh-Hant` → `lang-zh`). Unit test count after the follow-up: 545 (CI run 45946224132).
 
+## Automatic retry (unit tests)
+
+`tests/BiliIndexTranslate.Core.Tests/RetryTests.cs`: rate limits and temporary server errors are retried by `HttpRetry`
+(same rules as the extension's `retryRequest`). Nothing in these tests sleeps or reads the clock: the wait function, the
+jitter source and the clock are injected (`RecordingRetry` records each wait; `SequencedTransport` plays a script of
+answers, thrown errors and streams). `HttpRetryRuleTests`: `Retry-After` as seconds (decimals) or an HTTP date, anything else
+ignored; only 429, 500, 502, 503 and 504 are retryable; without `Retry-After` the wait is 500 ms × 2^retries × jitter
+(0.8–1.2); `Retry-After` above 8 s means no retry. `TranslatorRetryTests`: 503 then 200 succeeds with two requests and one
+wait; 429 with `Retry-After: 2` waits 2 s; `Retry-After: 30` is not retried; three 503 in a row fail after two retries with
+`Retries == 2` and "Retried 2 time(s) automatically." / "已自动重试 2 次。" in the displayed text (and `Retries` also on a
+network error, a timeout or an in-stream error that follows a retry; not on cancellation); 400, 401, 403, 404, 412 and 501
+are never retried; a first network error or timeout is not retried; cancelling during the wait ends as Cancelled with no
+further request, even when the wait function ignores the token; each attempt gets the full timeout; DeepLX and custom
+formats retry; a streamed 503 before any output is retried and only the successful attempt's lines reach the caller, but
+once a line was handed over nothing is retried; the vision and study card services retry (plain and streamed).
+`RetryAfterOverTheWireTests` (loopback sockets, no timing): the transport fills `Retry-After` for plain, SSE and custom
+requests, a non-2xx SSE answer never gives a line to the callback even if its body looks like a stream, and a 503 then a
+200 is retried end to end. The log line per retry (`retry 1/2 after HTTP 503, waiting 500 ms`, with ` (Retry-After)` when the
+server asked) has no URL, key or answer content.
+
+After this branch: `dotnet build BiliIndexTranslate.sln -c Release -warnaserror` gives 0 errors and 0 warnings, and
+`dotnet test tests/BiliIndexTranslate.Core.Tests -c Release` passes **682** tests (604 on `main` plus 78 in `RetryTests.cs`).
+The existing real-timing test `SseTimeoutTests.PostSse_TheTimeoutIsAnIdleLimit_AReplyThatKeepsFlowingIsNotCutOff` failed
+on 2 of 6 local runs on a 2-core machine right after a build (it passed on rerun); it is unrelated to the retry code.
+
 ## UI tests (FlaUI)
 
 `tests/BiliIndexTranslate.App.UiTests` (xunit, FlaUI.UIA3) drives the real app on a real desktop. It runs in
@@ -328,6 +353,7 @@ mutex, so a running copy of the app on the same machine does not interfere.
 | 25 | `Vocabulary_window_lists_exports_to_anki_and_deletes_the_selected_entry` (`VocabularyTests`) | Vocabulary window and Anki export. `vocabulary.json` with one word and one sentence is written into the data dir before the app starts (`UiSession` parameter `seedDataDir`, using `VocabularyStore`); the app is started with `--vocabulary` → `EntryList` shows 2 items. `ExportButton` invoked → the Save dialog is driven by the shared `SaveDialog.SaveAs` helper (the same steps as test 22: file-name edit `1001` focused, Ctrl+A, the path typed with the keyboard, Save `1` invoked) → `StatusText` reads `Exported 2 entries to anki-test.txt`; the file at the typed path starts with `#separator:Tab`, has no byte order mark, no `.tmp` next to it, and 2 data rows that contain `"bit-`. The sentence item selected through UIA, `DeleteButton` (enabled by the selection) invoked → `vocabulary.json` has one entry, the word, and the list shows one item. CI run 45938525609 |
 | 26 | `Speak_with_uninstalled_voice_shows_readable_notice_that_stays_and_resets_on_reclick` (`SelectionCardTests`) | Session with `SourceLanguage = "uk"` (`uk-UA`). Ctrl+A → card with the full text, `SpeakButton` invoked → when `diagnostics.log` logs `no voice for uk-UA`, `NoticeText` shows the full localized missing-voice message inside the card's bounds without widening the card, stays visible past 2 s, stays visible 3.5 s after a second click (timer reset rather than cleared early by the first click), and auto-clears cleanly afterwards |
 | 27 | `Chinese_settings_test_of_a_refused_endpoint_shows_a_localized_error_and_keeps_the_buttons_whole` (`WindowTests`) | Settings window bottom bar and localized errors. Session with `UiLanguage = zh-CN` and `BaseUrl` `http://127.0.0.1:<port>/v1` where nothing listens (a loopback port found by binding and releasing it; http is accepted for a local address). Ctrl+A → error card → `OpenSettingsButton` invoked → the Settings window (found by its `SaveTestButton`). `SaveTestButton` invoked → within 25 s `StatusText` contains `连接被拒绝`, `接口地址` and `127.0.0.1:<port>`, and no English `Connection`. The bounding rectangle of `StatusText` intersects none of `CancelButton`, `SaveButton`, `SaveTestButton`, and all three buttons lie inside the window rectangle (before, the status text next to the buttons cut off the left of the Chinese buttons). Assumes the system proxy is not used for loopback addresses (it is not, by default). ✅ CI run 46230322328 (6 s): error card `连接被拒绝（接口地址 127.0.0.1:63749）。`; Settings title `Bili Index Translate — 设置`; status `连接被拒绝（接口地址 127.0.0.1:63749）。 请检查接口地址和端口；如果是本机上的服务，确认它已经启动。`; status `{X=298,Y=672,Width=203,Height=64}`, Cancel `{X=513,Y=690,Width=52,Height=29}`, Save `{X=573,...}`, Save and test `{X=633,Y=690,Width=93,Height=29}` inside window `{X=272,Y=-34,Width=480,Height=788}` |
+| 30 | `First_answer_503_is_retried_once_and_the_card_shows_the_translation` (`SelectionCardTests`) | `MockUpstream.FailFirstChatRequests(1, 503)`, then Ctrl+A: the card shows the full mock text (second request, about 0.5 s later), the mock saw 2 chat requests, and the app log has `retry 1/2 after HTTP 503`. CI run: TODO |
 
 All tests in 11–15 skip, not fail, when their program is not installed. Process cleanup: before and after every
 session with an external target, any process that owns a visible top-level window whose title starts with

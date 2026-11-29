@@ -39,6 +39,16 @@ public sealed class MockUpstream : IDisposable
     /// <summary>When set, every chat request answers with this HTTP status and a small JSON error body.</summary>
     public int? FailWithStatus { get; set; }
 
+    private int _failFirstChatRequests;
+    private int _failFirstStatus = 503;
+
+    /// <summary>The next <paramref name="count"/> chat requests answer with <paramref name="status"/> (and no Retry-After), then the service behaves normally again.</summary>
+    public void FailFirstChatRequests(int count, int status = 503)
+    {
+        _failFirstStatus = status;
+        Volatile.Write(ref _failFirstChatRequests, count);
+    }
+
     public int Port { get; }
     public string BaseUrl => $"http://localhost:{Port}/v1";
 
@@ -125,6 +135,13 @@ public sealed class MockUpstream : IDisposable
                 await WriteAsync(resp, status, "application/json", "{\"error\":{\"message\":\"mock failure\"}}").ConfigureAwait(false);
                 return;
             }
+
+            if (Interlocked.Decrement(ref _failFirstChatRequests) >= 0)
+            {
+                await WriteAsync(resp, _failFirstStatus, "application/json", "{\"error\":{\"message\":\"mock failure\"}}").ConfigureAwait(false);
+                return;
+            }
+            Interlocked.Exchange(ref _failFirstChatRequests, 0); // stay at zero instead of counting down forever
 
             var segments = hasImage ? VisionSegments : Segments;
             if (stream == true)
