@@ -11,28 +11,34 @@ public enum TranslationErrorKind
     Cancelled,
 }
 
+/// <summary>What a failed connection was aimed at.</summary>
+public enum NetworkTarget
+{
+    Endpoint,
+    Relay,
+    Proxy,
+}
+
 /// <summary>A concise, user-facing error plus the route it happened on (for honest diagnostics).</summary>
 public sealed record TranslationError(TranslationErrorKind Kind, string Message, RequestRoute Route, int? StatusCode = null)
 {
     public bool IsRetryable => Kind is TranslationErrorKind.Network or TranslationErrorKind.Timeout
         || (Kind == TranslationErrorKind.Http && StatusCode is null or >= 500 or 429);
 
-    /// <summary>Short suggestion rendered under the message; null when there is nothing actionable.</summary>
-    public string? Hint => Kind switch
-    {
-        TranslationErrorKind.Http when StatusCode == 412 && Route == RequestRoute.Direct =>
-            "The service rejected the direct request (412). You can enable the relay in Settings → Service; nothing is switched automatically.",
-        TranslationErrorKind.Http when StatusCode == 412 && Route == RequestRoute.Relay =>
-            "The relay was also rejected (412). Check the endpoint and key in Settings.",
-        TranslationErrorKind.Http when StatusCode is 401 or 403 => "Check the API key in Settings → Service.",
-        TranslationErrorKind.Http when StatusCode == 404 => "Check the endpoint URL and API format in Settings → Service.",
-        TranslationErrorKind.Http when StatusCode == 429 => "The service is rate limiting; wait a moment and retry.",
-        TranslationErrorKind.Timeout => "The service did not answer in time. Retry, or try a smaller model.",
-        TranslationErrorKind.Network => "Check the network connection or the endpoint URL.",
-        TranslationErrorKind.InvalidResponse => "The endpoint did not return the expected response. Check the URL, API format and relay settings.",
-        TranslationErrorKind.Configuration => "Open Settings → Service to fix the configuration.",
-        _ => null,
-    };
+    /// <summary>
+    /// Key in <see cref="Localization.UiText"/> of the sentence this error stands for, when it is one of ours;
+    /// <see cref="Message"/> is then its English text. Null for text that came from elsewhere (a service's own words).
+    /// </summary>
+    public string? TextKey { get; init; }
+
+    /// <summary>Values for the placeholders of <see cref="TextKey"/>. A <see cref="NetworkTarget"/> is shown by its localized name.</summary>
+    public IReadOnlyList<object?> TextArgs { get; init; } = [];
+
+    /// <summary>What a network failure was aimed at (the address itself is only in <see cref="TextArgs"/>, never in <see cref="Message"/>).</summary>
+    public NetworkTarget? Target { get; init; }
+
+    /// <summary>Short suggestion rendered under the message, in English; null when there is nothing actionable. See <see cref="Localization.ErrorText.Hint"/>.</summary>
+    public string? Hint => Localization.ErrorText.Hint(this, Localization.InterfaceLanguage.English);
 
     public override string ToString() => StatusCode is { } c ? $"{Kind} {c} via {Route}: {Message}" : $"{Kind} via {Route}: {Message}";
 }
@@ -86,6 +92,9 @@ public sealed record TransportResponse(int StatusCode, string Body, string? Cont
 public interface ITranslationTransport
 {
     Task<TransportResponse> PostJsonAsync(Uri url, string apiKey, string jsonBody, TimeSpan timeout, CancellationToken ct);
+
+    /// <summary>The proxy a request to <paramref name="target"/> would go through, or null when it goes direct (or this is not known). Only asked after a failure.</summary>
+    Uri? ProxyFor(Uri target) => null;
 }
 
 public interface ISseTranslationTransport : ITranslationTransport

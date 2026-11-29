@@ -432,8 +432,9 @@ internal sealed class AppHost : IDisposable
         }
         catch (TranslationException ex)
         {
-            var msg = $"{ex.Error.Message}";
-            if (ex.Error.Hint is { } hint) msg += " " + hint;
+            // The user reads the text in the interface language; the log below keeps the English Message.
+            var msg = ErrorText.Message(ex.Error, Loc.Instance.Language);
+            if (ErrorText.Hint(ex.Error, Loc.Instance.Language) is { } hint) msg += " " + hint;
             _log.Warn("test", $"{ex.Error} ({sw.ElapsedMilliseconds} ms)");
             return (false, msg);
         }

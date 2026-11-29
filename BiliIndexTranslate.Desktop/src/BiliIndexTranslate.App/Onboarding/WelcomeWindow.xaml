@@ -25,12 +25,17 @@
 
     <TextBlock x:Name="HookWarning" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Ui.Error}" FontSize="12" Visibility="Collapsed" />
 
-    <DockPanel Margin="0,20,0,0">
-      <CheckBox x:Name="DontShowBox" Content="{loc:Tr Welcome_DontShow}" IsChecked="True" VerticalAlignment="Center" Style="{StaticResource UiCheckBox}" />
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+    <!-- The buttons' column is sized to them so they are never clipped; the check box keeps its place first in tab and reading order. -->
+    <Grid Margin="0,20,0,0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <CheckBox x:Name="DontShowBox" Grid.Column="0" Margin="0,0,12,0" Content="{loc:Tr Welcome_DontShow}" IsChecked="True" VerticalAlignment="Center" Style="{StaticResource UiCheckBox}" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal">
         <Button Style="{StaticResource SecondaryButton}" Content="{loc:Tr Tray_Settings}" Margin="0,0,8,0" Click="OnSettings" />
         <Button Style="{StaticResource PrimaryButton}" Content="{loc:Tr Welcome_Start}" Click="OnClose" IsDefault="True" />
       </StackPanel>
-    </DockPanel>
+    </Grid>
   </StackPanel>
 </Window>

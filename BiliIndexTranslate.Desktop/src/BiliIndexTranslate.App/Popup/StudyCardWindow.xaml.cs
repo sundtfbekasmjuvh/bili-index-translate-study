@@ -12,6 +12,7 @@ using BiliIndexTranslate.App.Native;
 using BiliIndexTranslate.App.Vocabulary;
 using BiliIndexTranslate.Core.Geometry;
 using BiliIndexTranslate.Core.Study;
+using BiliIndexTranslate.Core.Localization;
 using BiliIndexTranslate.Core.Translation;
 using BiliIndexTranslate.App.Localization;
 
@@ -186,9 +187,10 @@ public partial class StudyCardWindow : Window, IPopupSurface
             TranslationErrorKind.Configuration => Loc.T("Error_Configuration"),
             _ => Loc.T("Study_Failed"),
         };
-        ErrorMessage.Text = error.Message;
-        ErrorHint.Text = error.Hint ?? string.Empty;
-        ErrorHint.Visibility = string.IsNullOrEmpty(error.Hint) ? Visibility.Collapsed : Visibility.Visible;
+        var hint = ErrorText.Hint(error, Loc.Instance.Language);
+        ErrorMessage.Text = ErrorText.Message(error, Loc.Instance.Language);
+        ErrorHint.Text = hint ?? string.Empty;
+        ErrorHint.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
         Caption.Text = error.Route == RequestRoute.Relay ? "relay" : string.Empty;
     }
 

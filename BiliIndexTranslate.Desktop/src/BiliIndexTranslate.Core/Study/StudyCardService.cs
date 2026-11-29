@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
+using BiliIndexTranslate.Core.Localization;
 using BiliIndexTranslate.Core.Translation;
 
 namespace BiliIndexTranslate.Core.Study;
@@ -44,11 +45,11 @@ public sealed class StudyCardService
             throw new TranslationException(DeeplxProtocol.Unsupported("Study Card", request.UseRelay ? RequestRoute.Relay : RequestRoute.Direct, request.Format));
 
         if (!EndpointResolver.TryResolve(request.BaseUrl, request.UseRelay, request.RelayPrefix, out var endpoint, out var cfgError))
-            throw new TranslationException(new TranslationError(TranslationErrorKind.Configuration, cfgError ?? "Invalid endpoint.", request.UseRelay ? RequestRoute.Relay : RequestRoute.Direct));
+            throw new TranslationException(ErrorText.FromEnglish(TranslationErrorKind.Configuration, cfgError ?? ErrorText.En("Err_InvalidEndpoint"), request.UseRelay ? RequestRoute.Relay : RequestRoute.Direct));
 
         var route = endpoint!.Route;
         if (string.IsNullOrWhiteSpace(request.Model))
-            throw new TranslationException(new TranslationError(TranslationErrorKind.Configuration, "No model selected.", route));
+            throw new TranslationException(ErrorText.Create(TranslationErrorKind.Configuration, "Err_NoModel", route));
 
         var effectiveModel = StudyPromptBuilder.ResolveStudyModel(request.Model);
         var effectiveReq = request with { Model = effectiveModel };
@@ -104,51 +105,36 @@ public sealed class StudyCardService
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            throw new TranslationException(new TranslationError(TranslationErrorKind.Cancelled, "Cancelled.", route));
+            throw new TranslationException(ErrorText.Cancelled(route));
         }
         catch (OperationCanceledException)
         {
-            throw new TranslationException(new TranslationError(TranslationErrorKind.Timeout, $"No response within {_timeout.TotalSeconds:0} s.", route));
+            throw new TranslationException(ErrorText.Timeout(_timeout, route));
         }
         catch (TimeoutException)
         {
-            throw new TranslationException(new TranslationError(TranslationErrorKind.Timeout, $"No response within {_timeout.TotalSeconds:0} s.", route));
+            throw new TranslationException(ErrorText.Timeout(_timeout, route));
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or SocketException)
         {
-            var msg = ex.StatusCode is { } sc ? $"Request failed (HTTP {(int)sc})." : "Connection failed.";
-            throw new TranslationException(new TranslationError(TranslationErrorKind.Network, msg, route));
-        }
-        catch (SocketException ex)
-        {
-            throw new TranslationException(new TranslationError(TranslationErrorKind.Network, $"Connection failed ({ex.SocketErrorCode}).", route));
+            throw new TranslationException(NetworkFailure.Describe(ex, endpoint.ChatCompletionsUrl, route, _transport));
         }
         catch (Exception ex) when (ex is not TranslationException)
         {
-            throw new TranslationException(new TranslationError(TranslationErrorKind.Network, $"Request failed ({ex.GetType().Name}).", route));
+            throw new TranslationException(ErrorText.RequestFailed(ex, route));
         }
         sw.Stop();
 
         if (response.StatusCode is < 200 or >= 300)
         {
-            var msg = response.StatusCode switch
-            {
-                412 => "Request rejected by the service (HTTP 412).",
-                401 => "Unauthorized (HTTP 401).",
-                403 => "Forbidden (HTTP 403).",
-                404 => "Endpoint not found (HTTP 404).",
-                429 => "Too many requests (HTTP 429).",
-                >= 500 => $"Service error (HTTP {response.StatusCode}).",
-                _ => $"Request failed (HTTP {response.StatusCode}).",
-            };
-            throw new TranslationException(new TranslationError(TranslationErrorKind.Http, msg, route, response.StatusCode));
+            throw new TranslationException(ErrorText.HttpFailure(response.StatusCode, null, route));
         }
 
         if (canStream && string.Equals(response.ContentType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
         {
             var finalDeck = StudyCardParser.ParseContent(streamedContent.ToString(), effectiveReq.Text);
             if (finalDeck is null)
-                throw new TranslationException(new TranslationError(TranslationErrorKind.EmptyResult, "The service returned an empty study card.", route, response.StatusCode));
+                throw new TranslationException(ErrorText.Create(TranslationErrorKind.EmptyResult, "Err_EmptyStudyCard", route, response.StatusCode));
             var sseRes = new StudyDeckResult(finalDeck, route, sw.Elapsed.TotalMilliseconds, effectiveModel);
             PutCached(cacheKey, sseRes);
             return sseRes;
@@ -159,7 +145,7 @@ public sealed class StudyCardService
             var kind = parseError is not null && parseError.Contains("empty", StringComparison.OrdinalIgnoreCase)
                 ? TranslationErrorKind.EmptyResult
                 : TranslationErrorKind.InvalidResponse;
-            throw new TranslationException(new TranslationError(kind, parseError ?? "Unreadable response.", route, response.StatusCode));
+            throw new TranslationException(ErrorText.FromEnglish(kind, parseError ?? ErrorText.En("Err_Unreadable"), route, response.StatusCode));
         }
 
         var result = new StudyDeckResult(deck, route, sw.Elapsed.TotalMilliseconds, effectiveModel);

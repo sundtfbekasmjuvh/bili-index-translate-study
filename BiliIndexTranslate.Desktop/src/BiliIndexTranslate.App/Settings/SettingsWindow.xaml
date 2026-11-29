@@ -17,12 +17,13 @@
     <!-- Action bar -->
     <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Ui.Border}" BorderThickness="0,1,0,0" Padding="18,10" Background="{DynamicResource Ui.Panel}">
       <DockPanel>
-        <TextBlock x:Name="StatusText" DockPanel.Dock="Left" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="250" Foreground="{DynamicResource Ui.TextSecondary}" FontSize="12" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <!-- Buttons first so they always get their full width; the status text wraps in what is left. -->
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
           <Button x:Name="CancelButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Common_Cancel}" Margin="0,0,8,0" Click="OnCancel" IsCancel="True" />
           <Button x:Name="SaveButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Common_Save}" Margin="0,0,8,0" Click="OnSave" />
           <Button x:Name="SaveTestButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Settings_SaveAndTest}" Click="OnSaveAndTest" IsDefault="True" />
         </StackPanel>
+        <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" Foreground="{DynamicResource Ui.TextSecondary}" FontSize="12" />
       </DockPanel>
     </Border>
 

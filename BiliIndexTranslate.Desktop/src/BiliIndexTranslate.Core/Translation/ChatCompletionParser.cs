@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using BiliIndexTranslate.Core.Localization;
 
 namespace BiliIndexTranslate.Core.Translation;
 
@@ -14,19 +15,19 @@ public static class ChatCompletionParser
         translation = string.Empty;
         error = null;
 
-        if (string.IsNullOrWhiteSpace(body)) { error = "Empty response body."; return false; }
+        if (string.IsNullOrWhiteSpace(body)) { error = ErrorText.En("Err_EmptyBody"); return false; }
 
         var trimmed = body.AsSpan().TrimStart();
-        if (LooksLikeHtml(trimmed)) { error = "The endpoint returned an HTML page instead of JSON."; return false; }
+        if (LooksLikeHtml(trimmed)) { error = ErrorText.En("Err_HtmlInstead"); return false; }
 
         JsonDocument doc;
         try { doc = JsonDocument.Parse(body); }
-        catch (JsonException) { error = "Response is not valid JSON."; return false; }
+        catch (JsonException) { error = ErrorText.En("Err_NotJson"); return false; }
 
         using (doc)
         {
             var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) { error = "Response JSON is not an object."; return false; }
+            if (root.ValueKind != JsonValueKind.Object) { error = ErrorText.En("Err_NotObject"); return false; }
 
             if (root.TryGetProperty("error", out var errEl))
             {
@@ -36,7 +37,7 @@ public static class ChatCompletionParser
 
             if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0)
             {
-                error = "Response has no choices.";
+                error = ErrorText.En("Err_NoChoices");
                 return false;
             }
 
@@ -49,7 +50,7 @@ public static class ChatCompletionParser
             if (content is null && first.TryGetProperty("text", out var textEl) && textEl.ValueKind == JsonValueKind.String)
                 content = textEl.GetString();
 
-            if (content is null) { error = "Response has no message content."; return false; }
+            if (content is null) { error = ErrorText.En("Err_NoContent"); return false; }
             return TryFinalize(content, out translation, out error);
         }
     }
@@ -63,7 +64,7 @@ public static class ChatCompletionParser
         translation = string.Empty;
         error = null;
         var cleaned = StripThink(content);
-        if (cleaned.Length == 0) { error = "The service returned an empty translation."; return false; }
+        if (cleaned.Length == 0) { error = ErrorText.En("Err_EmptyTranslation"); return false; }
         translation = cleaned;
         return true;
     }
@@ -120,7 +121,7 @@ public static class ChatCompletionParser
 
     /// <summary>The error raised when a service reports a failure inside a stream that started with HTTP 200.</summary>
     public static TranslationException StreamFailure(string serviceMessage, RequestRoute route)
-        => new(new TranslationError(TranslationErrorKind.Http, "The service reported an error: " + serviceMessage, route));
+        => new(Localization.ErrorText.Create(TranslationErrorKind.Http, "Err_ServiceReported", route, null, serviceMessage));
 
     /// <summary>Strips CoT <c>&lt;think&gt;...&lt;/think&gt;</c> reasoning blocks emitted by Qwen3.5 / R1 models.</summary>
     public static string StripThink(string? raw)
@@ -170,7 +171,7 @@ public static class ChatCompletionParser
         if (errEl.ValueKind == JsonValueKind.String) return Shorten(errEl.GetString() ?? "Service error.");
         if (errEl.ValueKind == JsonValueKind.Object && errEl.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String)
             return Shorten(m.GetString() ?? "Service error.");
-        return "The service reported an error.";
+        return ErrorText.En("Err_ServiceError");
     }
 
     private static bool LooksLikeHtml(ReadOnlySpan<char> s)
