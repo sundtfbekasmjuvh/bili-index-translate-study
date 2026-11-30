@@ -5,16 +5,13 @@
 "use strict";
 const isNode = typeof module !== "undefined" && module.exports;
 const { stripThink } = isNode ? require("./prompts.js") : root.BiliBg.prompts;
+const SPEECH = isNode ? require("../speech.js") : root.BiliSpeech;
 
 // ---- Tolerant & Streaming Study Card JSON Parser ----------------------------------------
 
-function inferSourceLang(text) {
-  const s = String(text || "");
-  if (/[\u3040-\u30ff]/.test(s)) return "ja-JP";
-  if (/[\uac00-\ud7af\u1100-\u11ff]/.test(s)) return "ko-KR";
-  if (/[\u0400-\u04ff]/.test(s)) return "ru-RU";
-  if (/[\u4e00-\u9fff]/.test(s)) return "zh-CN";
-  return "en-US";
+// Used when the model gave no language: the setting when it is explicit, else what the text shows, else en-US.
+function inferSourceLang(text, sourceSetting) {
+  return SPEECH.guessLanguage(text, sourceSetting);
 }
 
 function isLikelyObjectBoundary(s, afterCommaIdx) {
@@ -204,8 +201,8 @@ function normalizeCardItem(c, sourceText) {
   };
 }
 
-function normalizeStudyDeck(obj, sourceText) {
-  const fallbackLang = inferSourceLang(sourceText);
+function normalizeStudyDeck(obj, sourceText, sourceSetting) {
+  const fallbackLang = inferSourceLang(sourceText, sourceSetting);
   const rawLang = cleanStr(obj && (obj.sourceLang || obj.lang || obj.language));
   const sourceLang = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/i.test(rawLang) ? rawLang : fallbackLang;
   const rawCards = obj && Array.isArray(obj.cards) ? obj.cards : obj && obj.term ? [obj] : [];
@@ -245,25 +242,25 @@ function normalizeStudyDeck(obj, sourceText) {
   };
 }
 
-function parseStudyCardJson(rawContent, sourceText) {
+function parseStudyCardJson(rawContent, sourceText, sourceSetting) {
   const text = stripThink(rawContent);
   if (!text) return null;
 
   const stripped = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
   try {
     const parsed = JSON.parse(stripped);
-    const deck = normalizeStudyDeck(parsed, sourceText);
+    const deck = normalizeStudyDeck(parsed, sourceText, sourceSetting);
     if (deck) return deck;
   } catch (_) {}
 
   try {
     const repaired = repairStudyJson(text);
     const parsed = JSON.parse(repaired);
-    const deck = normalizeStudyDeck(parsed, sourceText);
+    const deck = normalizeStudyDeck(parsed, sourceText, sourceSetting);
     if (deck) return deck;
   } catch (_) {}
 
-  const recovered = extractPartialStudyDeck(text, sourceText);
+  const recovered = extractPartialStudyDeck(text, sourceText, sourceSetting);
   if (recovered && recovered.cards.length > 0) {
     return {
       mode: recovered.mode,
@@ -276,7 +273,7 @@ function parseStudyCardJson(rawContent, sourceText) {
   const head = String(sourceText || "").trim();
   return {
     mode: head.split(/\s+/).length > 4 ? "sentence" : "word",
-    sourceLang: inferSourceLang(head),
+    sourceLang: inferSourceLang(head, sourceSetting),
     grammarNote: "",
     cards: [
       {
@@ -295,11 +292,11 @@ function parseStudyCardJson(rawContent, sourceText) {
   };
 }
 
-function extractPartialStudyDeck(partialRaw, sourceText) {
+function extractPartialStudyDeck(partialRaw, sourceText, sourceSetting) {
   const s = stripThink(partialRaw);
   if (!s) return null;
 
-  const fallbackLang = inferSourceLang(sourceText);
+  const fallbackLang = inferSourceLang(sourceText, sourceSetting);
   const langMatch = /"sourceLang"\s*:\s*"([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)"/.exec(s);
   const sourceLang = langMatch ? langMatch[1] : fallbackLang;
 

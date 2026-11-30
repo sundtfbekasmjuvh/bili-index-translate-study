@@ -5,6 +5,13 @@
 "use strict";
 const isNode = typeof module !== "undefined" && module.exports;
 const { isIndexModelOrHost } = isNode ? require("./core.js") : root.BiliBg.core;
+const SPEECH = isNode ? require("../speech.js") : root.BiliSpeech;
+
+// The English name of an explicit source language setting ("Japanese"), or "" while it is "auto" or empty.
+// The prompts of the Index models are a fixed Chinese template and do not name the source language.
+function sourceName(source) {
+  return SPEECH.isAutoSource(source) ? "" : SPEECH.promptName(source);
+}
 
 // Parsed glossary cache in RAM (rebuilt only when user edits options).
 let cachedGlossaryRaw = null;
@@ -120,7 +127,7 @@ function normalizeTargetPrompt(target) {
   return t;
 }
 
-function buildTranslateMessages(text, target, model, baseUrl, glossaryHits = []) {
+function buildTranslateMessages(text, target, model, baseUrl, glossaryHits = [], source = "auto") {
   const clean = String(text || "").trim();
   const hits = Array.isArray(glossaryHits) ? glossaryHits : [];
   const hasCode = hasInlineBacktickCode(clean);
@@ -161,7 +168,9 @@ function buildTranslateMessages(text, target, model, baseUrl, glossaryHits = [])
   }
 
   let sys =
-    "You are a translation engine. Translate the user text into " +
+    "You are a translation engine. Translate the user text " +
+    (sourceName(source) ? "from " + sourceName(source) + " " : "") +
+    "into " +
     target +
     ". Output ONLY the translation \u2014 no explanation, no quotes, no original text.";
   if (hits.length > 0) {
@@ -177,7 +186,7 @@ function buildTranslateMessages(text, target, model, baseUrl, glossaryHits = [])
 }
 
 // Multimodal Zero-OCR Vision Prompt: emits 〖译文〗 first (instant ~700ms TTFT) then 〖原文〗 (unlocking TTS + Study Card!)
-function buildVisionTranslateMessages(imageDataUrl, target, model, baseUrl, glossaryRaw = "") {
+function buildVisionTranslateMessages(imageDataUrl, target, model, baseUrl, glossaryRaw = "", source = "auto") {
   const entries = parseGlossary(glossaryRaw).slice(0, 28);
   const isIndex = isIndexModelOrHost(model, baseUrl);
 
@@ -197,7 +206,9 @@ function buildVisionTranslateMessages(imageDataUrl, target, model, baseUrl, glos
   } else {
     const tgtPrompt = normalizeTargetPrompt(target);
     promptText =
-      "Read the text in the image and translate it into " +
+      "Read the " +
+      (sourceName(source) ? sourceName(source) + " " : "") +
+      "text in the image and translate it into " +
       tgtPrompt +
       ".\nOutput strictly using these two prefixes in order, with no extra commentary:\n\u3016\u8bd1\u6587\u3017<" +
       tgtPrompt +
@@ -256,7 +267,7 @@ function parseVisionDualOutput(rawText) {
   };
 }
 
-function buildImmersiveBatchMessages(items, target, model, baseUrl, glossaryHits = []) {
+function buildImmersiveBatchMessages(items, target, model, baseUrl, glossaryHits = [], source = "auto") {
   const anchoredSource = items.map((t, i) => "\u3016P" + i + "\u3017" + String(t || "").trim()).join("\n");
   const markers = items.map((_, i) => "\u3016P" + i + "\u3017").join("\u3001");
   const hits = Array.isArray(glossaryHits) ? glossaryHits : [];
@@ -295,7 +306,9 @@ function buildImmersiveBatchMessages(items, target, model, baseUrl, glossaryHits
   }
 
   let sys =
-    "Translate each paragraph marked with \u3016P0\u3017, \u3016P1\u3017, ... into " +
+    "Translate each paragraph marked with \u3016P0\u3017, \u3016P1\u3017, ... " +
+    (sourceName(source) ? "from " + sourceName(source) + " " : "") +
+    "into " +
     target +
     ". Keep every \u3016Pk\u3017 prefix intact at the start of its translated paragraph. Output ONLY the translated paragraphs.";
   if (hits.length > 0) {
@@ -353,7 +366,7 @@ function parseAnchoredSegments(rawVisibleText, expectedCount) {
   return out;
 }
 
-function studySystemPrompt(target) {
+function studySystemPrompt(target, source = "auto") {
   if (isSimplifiedChineseTarget(target)) {
     return (
       "你是一位精通多语种词汇学与语法的语言私教。\n" +
@@ -368,7 +381,9 @@ function studySystemPrompt(target) {
 
   const explainLang = normalizeTargetPrompt(target);
   return (
-    "You are an expert multilingual language tutor.\n" +
+    "You are an expert multilingual language tutor." +
+    (sourceName(source) ? " The user's text is in " + sourceName(source) + "." : "") +
+    "\n" +
     "STRICT LANGUAGE RULE:\n" +
     "- Keep ONLY \"term\", \"surface\", \"reading\", the foreign phrase in \"collocations\", and \"example.source\" in the input's source language.\n" +
     "- Write \"grammarNote\", \"register\", \"meaning\", \"nuance\", \"memoryAid\", collocation glosses, and \"example.target\" 100% in " + explainLang + " (never leave explanations in the source language, even for Japanese Kanji).\n" +
@@ -398,9 +413,9 @@ function buildStudyUserPrompt(text, target, glossaryHits = []) {
   );
 }
 
-function buildStudyMessages(text, target, glossaryHits = []) {
+function buildStudyMessages(text, target, glossaryHits = [], source = "auto") {
   return [
-    { role: "system", content: studySystemPrompt(target) },
+    { role: "system", content: studySystemPrompt(target, source) },
     { role: "user", content: buildStudyUserPrompt(text, target, glossaryHits) }
   ];
 }

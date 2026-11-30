@@ -4,8 +4,9 @@
 (function (root) {
 "use strict";
 const isNode = typeof module !== "undefined" && module.exports;
-const { API_TYPE_DEEPLX, DEFAULTS, stripSlashes, tr, MAX_ERROR_BODY, DEEPLX_LABEL, CUSTOM_LABEL, API_TYPE_CUSTOM, lruGet, volatileTranslateCache, lruSet, RETRY_POLICY } = isNode ? require("./core.js") : root.BiliBg.core;
+const { API_TYPE_DEEPLX, DEFAULTS, stripSlashes, tr, MAX_ERROR_BODY, DEEPLX_LABEL, CUSTOM_LABEL, API_TYPE_CUSTOM, lruGet, volatileTranslateCache, lruSet, RETRY_POLICY, sourceSetting } = isNode ? require("./core.js") : root.BiliBg.core;
 const { isSimplifiedChineseTarget } = isNode ? require("./prompts.js") : root.BiliBg.prompts;
+const SPEECH = isNode ? require("../speech.js") : root.BiliSpeech;
 const { retryRequest, postJson, sendRequest } = isNode ? require("./net.js") : root.BiliBg.net;
 
 // ---- DeepLX-compatible translate endpoints -------------------------------------------------
@@ -68,9 +69,15 @@ function deeplxTargetLang(target) {
   return t;
 }
 
+// "auto" while the source language setting is automatic, else the DeepL code: the upper-case code ("ja" -> "JA").
+function deeplxSourceLang(source) {
+  const v = String(source == null ? "" : source).trim();
+  return SPEECH.isAutoSource(v) ? "auto" : v.toUpperCase();
+}
+
 // The endpoint is used as entered. "{apiKey}" (or "{{apiKey}}") in it is replaced with the key, as in
 // https://host/translate?token={apiKey}; without a placeholder the key is sent as a Bearer token.
-function buildDeeplxRequest(endpoint, key, text, target) {
+function buildDeeplxRequest(endpoint, key, text, target, source) {
   const k = String(key || "").trim();
   const raw = stripSlashes(endpoint);
   const url = raw.replace(/\{\{apiKey\}\}|\{apiKey\}/gi, () => encodeURIComponent(k));
@@ -79,7 +86,7 @@ function buildDeeplxRequest(endpoint, key, text, target) {
   return {
     url: url,
     headers: headers,
-    body: { text: String(text || ""), source_lang: "auto", target_lang: deeplxTargetLang(target) }
+    body: { text: String(text || ""), source_lang: deeplxSourceLang(source), target_lang: deeplxTargetLang(target) }
   };
 }
 
@@ -113,7 +120,7 @@ function engineEntry(engine, text, via) {
 }
 
 function engineCacheKey(engine, s, text) {
-  return engine.cachePrefix + "|" + s.target + "|" + stripSlashes(s.base) + "||" + text;
+  return engine.cachePrefix + "|" + s.target + "|" + sourceSetting(s) + "|" + stripSlashes(s.base) + "||" + text;
 }
 
 // One request, one final text: DeepLX does not stream. As with the chat paths, a relay replaces the
@@ -121,7 +128,7 @@ function engineCacheKey(engine, s, text) {
 async function deeplxRequest(s, text, externalSignal) {
   const relay = stripSlashes(s.proxy);
   const via = relay ? "relay" : "direct";
-  const req = buildDeeplxRequest(relay || s.base, s.key, text, s.target);
+  const req = buildDeeplxRequest(relay || s.base, s.key, text, s.target, s.source);
 
   let r;
   try {
@@ -553,6 +560,7 @@ const api = {
   noMergedBatch,
   deeplxTargetLang,
   buildDeeplxRequest,
+  deeplxSourceLang,
   parseDeeplxResponse,
   parseJsonPath,
   readJsonPath,
