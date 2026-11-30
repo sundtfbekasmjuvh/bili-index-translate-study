@@ -75,7 +75,7 @@ test("background.js 作为 service worker 执行: 同步加载全部 bg/*.js 并
     [...modules].sort(),
     "every bg/*.js is loaded by importScripts, and nothing else"
   );
-  assert.deepEqual(sw.scripts.slice(0, 2), ["i18n.js", "annotate.js"], "i18n.js and annotate.js come before the bg modules");
+  assert.deepEqual(sw.scripts.slice(0, 3), ["i18n.js", "annotate.js", "vocab.js"], "i18n.js, annotate.js and vocab.js come before the bg modules");
 
   assert.deepEqual(
     [...sw.registered].sort(),
@@ -92,5 +92,5 @@ test("background.js 作为 service worker 执行: 同步加载全部 bg/*.js 并
   );
 
   const ns = vm.runInContext("globalThis.BiliBg", sw.context);
-  assert.deepEqual(Object.keys(ns).sort(), ["annotateMode", "chat", "cards", "core", "engines", "net", "ports", "prompts"].sort());
+  assert.deepEqual(Object.keys(ns).sort(), ["annotateMode", "chat", "cards", "core", "engines", "net", "ports", "prompts", "vocab"].sort());
 });

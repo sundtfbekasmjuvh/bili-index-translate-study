@@ -281,6 +281,22 @@ html[data-bit-theme="dark"] {
   color: var(--bit-ink);
 }
 
+#bili-index-translate-panel .bit-star-btn[aria-pressed="true"],
+#bili-index-study-panel .bit-star-btn[aria-pressed="true"] {
+  color: #d97706;
+}
+
+#bili-index-translate-panel .bit-star-btn[aria-pressed="true"] .bit-icon,
+#bili-index-study-panel .bit-star-btn[aria-pressed="true"] .bit-icon {
+  fill: currentColor;
+}
+
+#bili-index-translate-panel .bit-star-btn:disabled,
+#bili-index-study-panel .bit-star-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
 #bili-index-translate-panel .bit-icon-btn[data-copied],
 #bili-index-study-panel .bit-icon-btn[data-copied] {
   color: var(--bit-reg-fg);

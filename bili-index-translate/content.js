@@ -59,6 +59,8 @@
   let currentSourceText = "";
   let currentTranslatedText = "";
   let currentAnchor = null;
+  // True once the translation in the selection panel is complete: only then can it be starred.
+  let mainResultDone = false;
   let studyState = null;
   let footFlashTimer = null;
   // Speech notices ("no voice for this language"): one line under each panel's body, read out by screen readers.
@@ -138,6 +140,8 @@
       addPath("M11 5.5V3.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1H4.5");
     } else if (kind === "check") {
       addPath("M3 8.5l3.2 3.2L13 4.5");
+    } else if (kind === "star") {
+      addPath("M8 1.7l1.95 4.05 4.45.6-3.25 3.1.8 4.4L8 11.65 4.05 13.85l.8-4.4L1.6 6.35l4.45-.6L8 1.7Z");
     } else if (kind === "eye") {
       addPath("M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z");
       const c = document.createElementNS(NS, "circle");
@@ -393,6 +397,7 @@
     actions.appendChild(mainCopyBtn);
     actions.appendChild(studyTriggerBtn);
     actions.appendChild(closeBtn);
+    vocabStar.attachSentenceStar(actions, studyTriggerBtn, getMainSentence);
 
     header.appendChild(title);
     header.appendChild(actions);
@@ -791,6 +796,7 @@
     currentSourceText = "";
     currentTranslatedText = "";
     currentAnchor = null;
+    mainResultDone = false;
     dragged = false;
     if (panel) {
       restoreFocus(panel, mainReturnFocusEl);
@@ -880,6 +886,7 @@
       if (hasSrc) studyTriggerBtn.removeAttribute("data-disabled");
       else studyTriggerBtn.setAttribute("data-disabled", "");
     }
+    vocabStar.syncAll();
   }
 
   function showLoading(anchor, isVision) {
@@ -887,6 +894,7 @@
     cancelFrameJob(MAIN_FRAME_JOB);
     dragged = false;
     currentTranslatedText = "";
+    mainResultDone = false;
     syncSourceButtons();
     setBusy(bodyEl, true);
     bodyEl.innerHTML = "";
@@ -939,6 +947,7 @@
       if (res.sourceText) {
         currentSourceText = res.sourceText;
       }
+      mainResultDone = true;
       syncSourceButtons();
 
       bodyEl.innerHTML = "";
@@ -976,6 +985,7 @@
       footEl.appendChild(rSpan);
     } else {
       currentTranslatedText = "";
+      mainResultDone = false;
       syncSourceButtons();
       bodyEl.innerHTML = "";
       const err = document.createElement("div");
@@ -1189,6 +1199,7 @@
         }
       }
       updateStudyFooterMeta();
+      vocabStar.syncAll();
       if (!studyDragged) placeStudyPanel();
       return;
     }
@@ -1247,6 +1258,7 @@
       surfEl.textContent = tr("study.inText", card.surface);
       termLine.appendChild(surfEl);
     }
+    vocabStar.attachCardStar(termLine, () => liveStudyCard(idx, card.term));
     headMain.appendChild(termLine);
 
     if (card.pos || card.register || card.reading) {
@@ -1403,8 +1415,28 @@
     }
 
     updateStudyFooterMeta();
+    vocabStar.syncAll();
     studyBodyEl.scrollTop = prevScroll;
     if (!studyDragged) placeStudyPanel();
+  }
+
+  // What the selection panel's star would save: the source and its finished translation.
+  function getMainSentence() {
+    if (!mainResultDone || !currentSourceText || !currentTranslatedText) return null;
+    return {
+      text: currentSourceText,
+      translation: currentTranslatedText,
+      sourceLanguage: SPEECH.detectLanguage(currentSourceText) || ""
+    };
+  }
+
+  // The study card at `idx` as it is now (the deck is replaced as cards stream in), or null while the deck is
+  // still streaming or when the card shown is no longer the one with this term.
+  function liveStudyCard(idx, term) {
+    const deck = studyState && studyState.deck;
+    if (!deck || deck.streaming || !Array.isArray(deck.cards)) return null;
+    const card = deck.cards[idx];
+    return card && card.term === term ? { card: card, deck: deck } : null;
   }
 
   function applyStudyMessage(msg, text, anchor) {
@@ -1669,6 +1701,14 @@
 
     showResult({ ok: false, status: 0, body: tr("error.visionPort") }, anchor);
   }
+
+  // The star buttons of the vocabulary book. Without chrome.storage (the preview sandbox) they are not shown.
+  const vocabStar = globalThis.BiliContent.vocabStar.create({
+    tr,
+    VOCAB: globalThis.BiliVocab,
+    makeIcon,
+    notify: showSpeechNotice
+  });
 
   const { startRegionSnip, cancelRegionSnip } = globalThis.BiliContent.snip.create({
     tr,

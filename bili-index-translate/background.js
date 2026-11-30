@@ -9,6 +9,10 @@ const I18N =
 const ANNOTATE =
   typeof module !== "undefined" && module.exports ? require("./annotate.js") : (importScripts("annotate.js"), globalThis.BiliAnnotate);
 
+// Pure rules of the vocabulary book (entries, limits, stored format, Anki text). Loaded like annotate.js.
+const VOCAB =
+  typeof module !== "undefined" && module.exports ? require("./vocab.js") : (importScripts("vocab.js"), globalThis.BiliVocab);
+
 // The worker's code lives in bg/*.js, loaded here in dependency order (lowest layer first). importScripts may
 // only run during the worker's first synchronous execution, so this stays at the top level.
 const BG =
@@ -21,11 +25,12 @@ const BG =
         engines: require("./bg/engines.js"),
         chat: require("./bg/chat.js"),
         annotateMode: require("./bg/annotate-mode.js"),
+        vocab: require("./bg/vocab.js"),
         ports: require("./bg/ports.js")
       }
-    : (importScripts("bg/core.js", "bg/prompts.js", "bg/cards.js", "bg/net.js", "bg/engines.js", "bg/chat.js", "bg/annotate-mode.js", "bg/ports.js"), globalThis.BiliBg);
+    : (importScripts("bg/core.js", "bg/prompts.js", "bg/cards.js", "bg/net.js", "bg/engines.js", "bg/chat.js", "bg/annotate-mode.js", "bg/vocab.js", "bg/ports.js"), globalThis.BiliBg);
 
-const { getSettings, DEFAULTS, migrateKeyToLocal, volatileTranslateCache, volatileStudyCache, volatileVisionCache, volatileAnnotateCache, MENUS, tr, menuTitles, fillMissingSyncDefaults, MENU_IMMERSIVE_ID, MENU_IMAGE_ID, MENU_ID, MENU_STUDY_ID, isIndexModelOrHost, resolveStudyModel, resolveVisionModel, RETRY_POLICY, ANNOTATE_DEFAULTS, getUiLang, setUiLang } = BG.core;
+const { getSettings, DEFAULTS, migrateKeyToLocal, volatileTranslateCache, volatileStudyCache, volatileVisionCache, volatileAnnotateCache, MENUS, tr, menuTitles, fillMissingSyncDefaults, MENU_IMMERSIVE_ID, MENU_IMAGE_ID, MENU_ID, MENU_STUDY_ID, MENU_VOCAB_ID, isIndexModelOrHost, resolveStudyModel, resolveVisionModel, RETRY_POLICY, ANNOTATE_DEFAULTS, getUiLang, setUiLang } = BG.core;
 const { stripThink, parseGlossary, matchGlossaryHits, hasInlineBacktickCode, buildTranslateMessages, buildVisionTranslateMessages, parseVisionDualOutput, buildImmersiveBatchMessages, parseAnchoredSegments, studySystemPrompt, buildStudyUserPrompt, buildStudyMessages, attachIndexTemplateKwargs, resetGlossaryCache } = BG.prompts;
 const { repairStudyJson, parseStudyCardJson, extractPartialStudyDeck, inferSourceLang } = BG.cards;
 const { contentScriptFiles } = BG.core;
@@ -33,6 +38,7 @@ const { ensureDirectRule, directHeaderRule, installDirectRule } = BG.net;
 const { textEngine, checkApiConfig, noMergedBatch, deeplxTargetLang, buildDeeplxRequest, parseDeeplxResponse, parseJsonPath, readJsonPath, parseCustomTemplate, buildCustomRequest, parseCustomResponse } = BG.engines;
 const { fetchImageAsDataUrl, callChatCompletion, readChatContent, streamTranslation, streamVisionTranslation, streamImmersiveBatch } = BG.chat;
 const { getAnnotateConfig, annotateAvailable, annotateMark, annotateRemove, annotateClear, annotateList, streamAnnotateBatch, annotateModelFor, setAnnotateWordlists } = BG.annotateMode;
+const { vocabToggle, vocabDelete, vocabClear, vocabReset } = BG.vocab;
 const { fromExtensionPage, fromTabScript, translate, generateStudyCard, handleStreamPort, STREAM_FLUSH_MS, streamStudyCard } = BG.ports;
 
 // ---- Messaging, Streaming Ports, Commands & Context Menu ----------------------------------
@@ -48,6 +54,10 @@ const MESSAGE_SENDERS = {
   BILI_ANNOTATE_REMOVE: [fromExtensionPage],
   BILI_ANNOTATE_CLEAR: [fromExtensionPage],
   BILI_ANNOTATE_LIST: [fromExtensionPage],
+  BILI_VOCAB_TOGGLE: [fromTabScript],
+  BILI_VOCAB_DELETE: [fromExtensionPage],
+  BILI_VOCAB_CLEAR: [fromExtensionPage],
+  BILI_VOCAB_RESET: [fromExtensionPage],
   BILI_TRANSLATE: [fromExtensionPage, fromTabScript]
 };
 
@@ -115,6 +125,17 @@ if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage)
       return true;
     }
 
+    const vocabOps = {
+      BILI_VOCAB_TOGGLE: () => vocabToggle(msg),
+      BILI_VOCAB_DELETE: () => vocabDelete(msg),
+      BILI_VOCAB_CLEAR: () => vocabClear(),
+      BILI_VOCAB_RESET: () => vocabReset()
+    };
+    if (Object.prototype.hasOwnProperty.call(vocabOps, msg.type)) {
+      vocabOps[msg.type]().then(sendResponse, () => sendResponse({ ok: false, reason: "failed" }));
+      return true;
+    }
+
     if (msg.type === "BILI_CHECK_API_CONFIG") {
       // The options page asks before it saves, so answer in the language the page is showing.
       const settings = msg.settings || {};
@@ -154,7 +175,7 @@ if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage)
   function createMenus() {
     chrome.contextMenus.removeAll(() => {
       for (const [id, titleKey, context] of MENUS) {
-        chrome.contextMenus.create({ id: id, title: tr(titleKey), contexts: [context] }, () => void chrome.runtime.lastError);
+        chrome.contextMenus.create({ id: id, title: tr(titleKey), contexts: [].concat(context) }, () => void chrome.runtime.lastError);
       }
     });
   }
@@ -166,11 +187,11 @@ if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage)
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    // Marking a word as known changes nothing a translation depends on, and happens often: keep every
-    // cache. The stored words are read from storage when a batch needs them, so there is nothing to refresh.
+    // Marking a word as known or starring an entry changes nothing a translation depends on, and happens
+    // often: keep every cache. Both are read from storage when needed, so there is nothing to refresh.
     if (area === "local" && changes) {
       const keys = Object.keys(changes);
-      if (keys.length > 0 && keys.every((k) => k === "annotateKnown")) return;
+      if (keys.length > 0 && keys.every((k) => k === "annotateKnown" || k === VOCAB.STORAGE_KEY)) return;
     }
     noMergedBatch.clear();
     volatileAnnotateCache.clear();
@@ -228,6 +249,11 @@ if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage)
   }
 
   chrome.contextMenus.onClicked.addListener((info, tab) => {
+    // The vocabulary book is an extension page: it needs no tab to talk to (the toolbar menu has none).
+    if (info.menuItemId === MENU_VOCAB_ID) {
+      Promise.resolve(chrome.tabs.create({ url: chrome.runtime.getURL("vocabulary.html") })).catch(() => {});
+      return;
+    }
     if (!tab || typeof tab.id !== "number" || tab.id < 0) return;
     const frameId = info.frameId || 0;
 
@@ -333,6 +359,9 @@ if (typeof module !== "undefined" && module.exports) {
     volatileAnnotateCache,
     streamStudyCard,
     translate,
-    generateStudyCard
+    generateStudyCard,
+    vocabToggle,
+    vocabDelete,
+    vocabClear
   };
 }

@@ -80,7 +80,7 @@ test("选项页: 每个 data-i18n 键都有中文文案, 没有多余的键, 中
   assert.ok(html.indexOf('src="i18n.js"') < html.indexOf('src="options.js"'), "i18n.js loads before options.js");
 });
 
-const MENU_IDS = ["bili-translate-selection", "bili-study-selection", "bili-translate-image", "bili-immersive-page"];
+const MENU_IDS = ["bili-translate-selection", "bili-study-selection", "bili-translate-image", "bili-immersive-page", "bili-open-vocabulary"];
 
 async function useLang(setting) {
   for (const k of Object.keys(sync)) delete sync[k];
@@ -94,7 +94,8 @@ test("后台: 界面语言设为中文后, 菜单标题, 校验提示和错误�
     "bili-translate-selection": "用 Bili 翻译选中的文本",
     "bili-study-selection": "打开 Bili 学习卡片",
     "bili-translate-image": "用 Bili 识图翻译这张图片",
-    "bili-immersive-page": "开关双语对照网页 (Alt+A)"
+    "bili-immersive-page": "开关双语对照网页 (Alt+A)",
+    "bili-open-vocabulary": "打开 Bili 生词本"
   });
   assert.deepEqual(await bg.translate("   "), { ok: false, status: 0, body: "没有可翻译的内容。" });
   assert.deepEqual(await bg.translate("x".repeat(3001)), { ok: false, status: 0, body: "选中的文本超过 3000 个字符。" });

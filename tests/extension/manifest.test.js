@@ -105,12 +105,12 @@ test("手动注入内容脚本时用 manifest 里的文件列表, background 里
   const { contentScriptFiles } = require(path.join(EXT, "bg/core.js"));
   const declared = manifest.content_scripts[0];
   assert.deepEqual(contentScriptFiles(manifest), { js: declared.js, css: declared.css });
-  assert.deepEqual(contentScriptFiles(manifest).js.slice(0, 2), ["i18n.js", "speech.js"], "speech.js loads before content.js");
+  assert.deepEqual(contentScriptFiles(manifest).js.slice(0, 3), ["i18n.js", "speech.js", "vocab.js"], "speech.js and vocab.js load before the modules and content.js");
   // A copy of the list next to the injection is what let speech.js go missing there before.
   const sources = [path.join(EXT, "background.js"), ...fs.readdirSync(path.join(EXT, "bg")).map((f) => path.join(EXT, "bg", f))];
   for (const file of sources) {
     const text = fs.readFileSync(file, "utf8");
     assert.ok(!/files:\s*\[\s*"(i18n|speech|content)\.(js|css)"/.test(text), path.basename(file) + " lists content script files by hand");
   }
-  assert.deepEqual(contentScriptFiles({}), { js: ["i18n.js", "speech.js", "content/snip.js", "content/immersive.js", "content.js"], css: ["content.css"] });
+  assert.deepEqual(contentScriptFiles({}), { js: ["i18n.js", "speech.js", "vocab.js", "content/snip.js", "content/immersive.js", "content/vocab-star.js", "content.js"], css: ["content.css"] });
 });
