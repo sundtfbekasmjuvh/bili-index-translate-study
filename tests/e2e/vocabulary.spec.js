@@ -111,6 +111,24 @@ test.describe("生词本: 划词面板星标", () => {
     expect(await entriesOf(serviceWorker)).toEqual([]);
   });
 
+  test("网页脚本用 click() 点星标不起作用, 只有用户真实的点击才加入", async ({ page, serviceWorker }) => {
+    const panel = page.locator("#bili-index-translate-panel");
+    await dragSelect(page, "#p-sentence");
+    await expect(panel.locator(".bit-body")).toHaveText(TRANSLATION);
+    const star = panel.getByRole("button", { name: "加入生词本" });
+    await expect(star).toBeEnabled();
+
+    // Runs in the page's own world, like a hostile page script would.
+    await page.evaluate(() => document.querySelector("#bili-index-translate-panel .bit-star-btn").click());
+    await page.waitForTimeout(300);
+    await expect(star).toHaveAttribute("aria-pressed", "false");
+    expect(await entriesOf(serviceWorker)).toEqual([]);
+
+    await star.click();
+    await expect(panel.getByRole("button", { name: "从生词本移除" })).toHaveAttribute("aria-pressed", "true");
+    expect(await entriesOf(serviceWorker)).toHaveLength(1);
+  });
+
   test("关掉再划同一句, 星标显示为已加入 (状态来自 storage)", async ({ page, serviceWorker }) => {
     const panel = await translateSentence(page);
     await panel.getByRole("button", { name: "加入生词本" }).click();

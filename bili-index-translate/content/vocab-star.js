@@ -107,6 +107,9 @@
 
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
+        // Only the reader's own click or key press counts. The panel lives in the page's DOM, so a page script
+        // could otherwise call click() on the star and add or remove what the panel shows.
+        if (!e.isTrusted) return;
         toggle(star);
       });
       stars.add(star);

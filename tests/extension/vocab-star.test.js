@@ -291,3 +291,25 @@ test("面板重建后 (界面语言改变) 旧的星标按钮被丢弃, 不再�
   assert.equal(fresh.disabled, true);
   assert.equal(old.disabled, false, "旧按钮没有再被同步");
 });
+
+test("网页脚本调用 click() 产生的点击 (isTrusted 为 false) 被忽略: 不发消息, 不改存储; 用户真实点击照常生效", async () => {
+  const { stars, parent } = setup();
+  const sentence = { text: "Untrusted click", translation: "不可信的点击", sourceLanguage: "en-US" };
+  const btn = stars.attachSentenceStar(parent, null, () => sentence);
+  stars.syncAll();
+  const sentBefore = sent.length;
+
+  btn.click({ isTrusted: false });
+  await settle();
+  assert.equal(sent.length, sentBefore, "no message for a click made by page script");
+  assert.equal(stored().filter((e) => e.text === "Untrusted click").length, 0);
+  assert.equal(btn.getAttribute("aria-pressed"), "false");
+  assert.equal(btn.disabled, false, "still usable by the reader");
+
+  btn.click();
+  await settle();
+  assert.equal(sent.length, sentBefore + 1);
+  assert.equal(stored().filter((e) => e.text === "Untrusted click").length, 1);
+  assert.equal(btn.getAttribute("aria-pressed"), "true");
+});
+
