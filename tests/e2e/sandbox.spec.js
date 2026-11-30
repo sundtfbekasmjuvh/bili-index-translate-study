@@ -3,6 +3,7 @@
 // 预览沙盒 (bili-study-sandbox): 页面在不装扩展的普通浏览器里加载扩展的内容脚本.
 // 这里只检查页面能正常启动: 它引用的扩展文件都能取到, 内容脚本运行无报错, 界面文案跟随浏览器语言.
 // 不触发翻译, 因为沙盒服务会把翻译请求发往真实接口.
+const fs = require("fs");
 const path = require("path");
 const net = require("net");
 const http = require("http");
@@ -10,6 +11,7 @@ const { spawn } = require("child_process");
 const { test, expect } = require("@playwright/test");
 
 const SERVER = path.resolve(__dirname, "../../bili-study-sandbox/server.js");
+const MANIFEST = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../bili-index-translate/manifest.json"), "utf8"));
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -67,7 +69,7 @@ for (const [locale, hint] of [
 
       await page.goto(origin + "/");
       const scripts = await page.locator("script[src]").evaluateAll((els) => els.map((el) => el.getAttribute("src")));
-      expect(scripts).toEqual(["ext/i18n.js", "ext/content.js"]);
+      expect(scripts).toEqual(MANIFEST.content_scripts[0].js.map((name) => "ext/" + name));
       expect(await page.evaluate(() => window.__biliIndexTranslateLoaded === true && typeof window.BiliI18n === "object")).toBe(true);
 
       await page.locator("#btn-vision-snip-demo").click();

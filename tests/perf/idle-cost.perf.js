@@ -1,8 +1,8 @@
 "use strict";
 
-// 空闲开销测量: 用户什么都没做的网页上, 扩展(i18n.js + content.js + content.css 注入 <all_urls>, all_frames)带来的固定开销.
+// 空闲开销测量: 用户什么都没做的网页上, 扩展(i18n.js + speech.js + content/*.js + content.js + content.css 注入 <all_urls>, all_frames)带来的固定开销.
 // 场景: 普通页(article.html) 和 多 iframe 页(30 个同源 iframe, 从本地服务器加载).
-// 条件: base(不加载扩展) / current(当前扩展) / a(all_frames=false) / b(去掉 content.css) / c(content.js 换空文件).
+// 条件: base(不加载扩展) / current(当前扩展) / a(all_frames=false) / b(去掉 content.css) / c(内容脚本 content.js 和 content/*.js 都换成空文件).
 // 每次运行都是全新的浏览器, 页面 load 后再等 1500 ms, 先 collectGarbage 再读 CDP Performance.getMetrics.
 // 各条件轮流交错运行, 抵消机器漂移. 结果行以 "PERF " 开头.
 // 用法: npm run perf -- idle-cost    (或 npx playwright test -c tests/perf idle-cost)
@@ -23,7 +23,7 @@ const FRAMES = 30;
 const SETTLE_MS = 1500;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// 变体副本: 每次都从当前的扩展目录重新复制, 只改副本里的 manifest / content.js.
+// 变体副本: 每次都从当前的扩展目录重新复制, 只改副本里的 manifest / 内容脚本.
 function makeVariants() {
   fs.rmSync(VARIANTS, { recursive: true, force: true });
   const make = (name, edit) => {
@@ -38,7 +38,12 @@ function makeVariants() {
   return {
     a: make("a-all-frames-false", (m) => (m.content_scripts[0].all_frames = false)),
     b: make("b-no-css", (m) => delete m.content_scripts[0].css),
-    c: make("c-empty-content-js", (m, dir) => fs.writeFileSync(path.join(dir, "content.js"), ""))
+    c: make("c-empty-content-js", (m, dir) => {
+      // The scripts of the page itself (content.js and content/*.js), not the shared i18n.js / speech.js.
+      for (const name of m.content_scripts[0].js.filter((f) => f === "content.js" || f.startsWith("content/"))) {
+        fs.writeFileSync(path.join(dir, name), "");
+      }
+    })
   };
 }
 
@@ -150,7 +155,7 @@ test("空闲开销: 普通页和 30 个 iframe 的页面", async () => {
   test.setTimeout(RUNS * 10 * 15000 + 300000);
   const variants = makeVariants();
   const server = await startServer();
-  const conditions = [["base", null], ["current", EXT], ["a all_frames=false", variants.a], ["b no content.css", variants.b], ["c empty content.js", variants.c]];
+  const conditions = [["base", null], ["current", EXT], ["a all_frames=false", variants.a], ["b no content.css", variants.b], ["c empty content scripts", variants.c]];
   const scenarios = [["plain", server.origin + "/article.html"], ["frames30", server.origin + "/frames.html"]];
   const rows = {};
   try {
