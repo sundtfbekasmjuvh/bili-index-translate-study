@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vocabulary book - Bili Index Translate</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/icon32.png">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: rgba(15, 23, 42, 0.12);
+      --ink: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.08);
+      --warn-bg: rgba(245, 158, 11, 0.14);
+      --warn-ink: #92400e;
+      --err-bg: rgba(220, 38, 38, 0.1);
+      --err-ink: #b91c1c;
+      --ok-ink: #15803d;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f131a;
+        --card: #171c26;
+        --border: rgba(255, 255, 255, 0.12);
+        --ink: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #60a5fa;
+        --accent-soft: rgba(96, 165, 250, 0.14);
+        --warn-bg: rgba(245, 158, 11, 0.16);
+        --warn-ink: #fcd34d;
+        --err-bg: rgba(248, 113, 113, 0.14);
+        --err-ink: #fca5a5;
+        --ok-ink: #4ade80;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      padding: 28px 16px 48px;
+    }
+    .shell { max-width: 980px; margin: 0 auto; }
+    h1 { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 700; margin: 0 0 4px; }
+    h1 img { width: 28px; height: 28px; flex: none; }
+    p.lead { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+    button, input[type="search"] { font: inherit; color: inherit; }
+    button {
+      padding: 7px 14px;
+      font-weight: 600;
+      font-size: 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.danger { color: var(--err-ink); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .banner { margin: 0 0 14px; padding: 9px 13px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-ink); font-size: 13px; }
+    .banner.err { background: var(--err-bg); color: var(--err-ink); }
+    .banner:empty { display: none; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+    .search { flex: 1 1 260px; max-width: 420px; }
+    .search label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+    input[type="search"] {
+      width: 100%;
+      padding: 8px 11px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--card);
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    #count { margin: 12px 0 8px; color: var(--muted); font-size: 13px; }
+    .main { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(300px, 1.3fr); gap: 14px; align-items: start; }
+    @media (max-width: 720px) { .main { grid-template-columns: 1fr; } }
+    .pane { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+    label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 2px 0 8px; }
+    input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); flex: none; }
+    #list { list-style: none; margin: 0; padding: 0; max-height: 62vh; overflow: auto; }
+    #list li { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
+    #list li:first-child { border-top: 0; }
+    #list .open {
+      flex: 1;
+      min-width: 0;
+      text-align: left;
+      padding: 6px 9px;
+      font-weight: 400;
+      border-color: transparent;
+      background: transparent;
+    }
+    #list .open[aria-current="true"] { background: var(--accent-soft); border-color: var(--accent); }
+    #list .kind { display: inline-block; font-size: 11px; font-weight: 600; color: var(--accent); margin-right: 6px; }
+    #list .t { font-weight: 600; overflow-wrap: anywhere; }
+    #list .m { display: block; color: var(--muted); font-size: 12.5px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+    #list .pick { margin-top: 9px; }
+    #empty { margin: 8px 0; color: var(--muted); font-size: 13px; }
+    #detail .head { display: flex; align-items: flex-start; gap: 8px; }
+    #detail .big { flex: 1; font-size: 19px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; white-space: pre-wrap; }
+    #detail dl { margin: 12px 0 0; }
+    #detail dt { margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
+    #detail dd { margin: 2px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+    #detail .line { display: flex; align-items: flex-start; gap: 8px; }
+    #detail .line span { flex: 1; }
+    button.speak { padding: 4px 7px; line-height: 1; flex: none; }
+    button.speak svg { width: 15px; height: 15px; display: block; }
+    #detailEmpty { color: var(--muted); font-size: 13px; margin: 4px 0; }
+    #status { margin-top: 14px; min-height: 1.4em; font-size: 13px; overflow-wrap: anywhere; }
+    #status.ok { color: var(--ok-ink); }
+    #status.err { color: var(--err-ink); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <h1><img src="icons/icon48.png" alt=""><span data-t="vocab.title">Vocabulary book</span></h1>
+    <p class="lead" data-t="vocab.lead">Sentences and words you starred. They stay in this browser only: they are not synced or uploaded.</p>
+
+    <div id="banner" class="banner" role="status"></div>
+    <p class="recover"><button type="button" id="reset" class="danger" hidden data-t="vocab.reset">Back up the data and start over</button></p>
+
+    <div class="toolbar">
+      <div class="search">
+        <label for="search" data-t="vocab.searchLabel">Search</label>
+        <input id="search" type="search" autocomplete="off" data-t-placeholder="vocab.searchPlaceholder" placeholder="Text, translation or meaning">
+      </div>
+      <div class="actions">
+        <button type="button" id="export" class="primary" disabled>Export to Anki</button>
+        <button type="button" id="delete" disabled data-t="vocab.delete">Delete selected</button>
+        <button type="button" id="clear" class="danger" disabled data-t="vocab.clear">Clear all</button>
+      </div>
+    </div>
+
+    <p id="count" role="status"></p>
+
+    <div class="main">
+      <section class="pane" aria-labelledby="listHeading">
+        <h2 id="listHeading" hidden data-t="vocab.listLabel">Saved entries</h2>
+        <label class="check"><input type="checkbox" id="selectAll" disabled><span data-t="vocab.selectAll">Select all shown</span></label>
+        <ul id="list"></ul>
+        <p id="empty"></p>
+      </section>
+      <section class="pane" id="detail" aria-labelledby="detailHeading">
+        <h2 id="detailHeading" hidden data-t="vocab.detailLabel">Details</h2>
+        <div id="detailBody"></div>
+      </section>
+    </div>
+
+    <div id="status" role="status" aria-live="polite"></div>
+  </div>
+  <script src="i18n.js"></script>
+  <script src="speech.js"></script>
+  <script src="vocab.js"></script>
+  <script src="vocabulary.js"></script>
+</body>
+</html>

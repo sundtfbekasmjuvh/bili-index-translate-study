@@ -50,12 +50,15 @@ const MENU_ID = "bili-translate-selection";
 const MENU_STUDY_ID = "bili-study-selection";
 const MENU_IMAGE_ID = "bili-translate-image";
 const MENU_IMMERSIVE_ID = "bili-immersive-page";
-// Context menu entries: id, title key, context.
+const MENU_VOCAB_ID = "bili-open-vocabulary";
+// Context menu entries: id, title key, context (one, or a list of them).
 const MENUS = [
   [MENU_ID, "menu.translate", "selection"],
   [MENU_STUDY_ID, "menu.study", "selection"],
   [MENU_IMAGE_ID, "menu.image", "image"],
-  [MENU_IMMERSIVE_ID, "menu.immersive", "page"]
+  [MENU_IMMERSIVE_ID, "menu.immersive", "page"],
+  // Opens an extension page, so it is offered wherever the reader may click: bare page, selection, toolbar icon.
+  [MENU_VOCAB_ID, "menu.vocabulary", ["page", "selection", "action"]]
 ];
 const MAX_LEN = 3000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -220,7 +223,7 @@ function resolveVisionModel(configuredVisionModel, modelOverride) {
 function contentScriptFiles(manifest) {
   const entry = ((manifest && manifest.content_scripts) || [])[0] || {};
   return {
-    js: Array.isArray(entry.js) && entry.js.length ? entry.js.slice() : ["i18n.js", "speech.js", "content/snip.js", "content/immersive.js", "content.js"],
+    js: Array.isArray(entry.js) && entry.js.length ? entry.js.slice() : ["i18n.js", "speech.js", "vocab.js", "content/snip.js", "content/immersive.js", "content/vocab-star.js", "content.js"],
     css: Array.isArray(entry.css) && entry.css.length ? entry.css.slice() : ["content.css"]
   };
 }
@@ -266,6 +269,7 @@ const api = {
   MENU_IMAGE_ID,
   MENU_ID,
   MENU_STUDY_ID,
+  MENU_VOCAB_ID,
   getUiLang,
   setUiLang,
   contentScriptFiles
