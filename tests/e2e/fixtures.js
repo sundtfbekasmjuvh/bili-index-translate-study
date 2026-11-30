@@ -114,9 +114,17 @@ const test = base.test.extend({
           async ({ sync, local }) => {
             // Write the new values before removing leftovers, so that no setting (the interface
             // language in particular) is briefly missing and seen at its default by an open page.
+            // Only keys whose value differs are written: chrome.storage.sync allows 120 write
+            // operations a minute (MAX_WRITE_OPERATIONS_PER_MINUTE), and writing the same settings
+            // before every test used it up in a fast run, failing whichever test came next.
             for (const [area, values] of [[chrome.storage.sync, sync], [chrome.storage.local, local]]) {
-              const stale = Object.keys(await area.get(null)).filter((key) => !(key in values));
-              await area.set(values);
+              const current = await area.get(null);
+              const changed = {};
+              for (const [key, value] of Object.entries(values)) {
+                if (JSON.stringify(current[key]) !== JSON.stringify(value)) changed[key] = value;
+              }
+              const stale = Object.keys(current).filter((key) => !(key in values));
+              if (Object.keys(changed).length) await area.set(changed);
               if (stale.length) await area.remove(stale);
             }
             volatileTranslateCache.clear();
