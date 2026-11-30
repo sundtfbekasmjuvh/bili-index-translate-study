@@ -177,6 +177,15 @@ test.describe("选项页: 只注释生词", () => {
     await expect(options.locator("#annotateLevelZh")).toHaveValue("2");
     await expect(options.locator("#annotateCount")).toHaveText(COUNT_TEXT);
 
+    // 先取消: 开关和水平线都不变.
+    options.once("dialog", (d) => d.dismiss());
+    await options.locator("#reset").click();
+    await expect(options.locator("#annotateEnabled")).toBeChecked();
+    await expect(options.locator("#annotateLevelZh")).toHaveValue("2");
+    await expect(options.locator("#status")).toHaveText("");
+    expect((await readAnnotateSettings(serviceWorker)).annotateEnabled).toBe(true);
+
+    options.once("dialog", (d) => d.accept());
     await options.locator("#reset").click();
     // 恢复默认后界面语言回到"自动", 随运行测试的机器而不同, 所以两种语言的说明都认.
     await expect(options.locator("#status")).toContainText(/已存的词没有清除|saved words were not cleared/);

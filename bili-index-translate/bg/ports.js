@@ -4,7 +4,7 @@
 (function (root) {
 "use strict";
 const isNode = typeof module !== "undefined" && module.exports;
-const { tr, MAX_LEN, getSettings, stripSlashes, resolveStudyModel, lruGet, volatileStudyCache, lruSet, DEFAULTS, volatileTranslateCache, isIndexModelOrHost } = isNode ? require("./core.js") : root.BiliBg.core;
+const { tr, MAX_LEN, getSettings, stripSlashes, resolveStudyModel, lruGet, volatileStudyCache, lruSet, DEFAULTS, volatileTranslateCache, isIndexModelOrHost, sourceSetting } = isNode ? require("./core.js") : root.BiliBg.core;
 const { matchGlossaryHits, glossarySignature, attachIndexTemplateKwargs, buildStudyMessages, buildTranslateMessages } = isNode ? require("./prompts.js") : root.BiliBg.prompts;
 const { extractPartialStudyDeck, parseStudyCardJson } = isNode ? require("./cards.js") : root.BiliBg.cards;
 const { textEngine, textOnlyUnsupported, engineTranslate } = isNode ? require("./engines.js") : root.BiliBg.engines;
@@ -22,7 +22,7 @@ async function streamStudyCard(text, modelOverride, onPartial, externalSignal) {
   const base = stripSlashes(s.base);
   const activeModel = resolveStudyModel(s.model, modelOverride);
   const hits = matchGlossaryHits(s.glossary, text);
-  const cacheKey = activeModel + "|" + s.target + "|" + base + "|" + glossarySignature(hits) + "|" + text;
+  const cacheKey = activeModel + "|" + s.target + "|" + sourceSetting(s) + "|" + base + "|" + glossarySignature(hits) + "|" + text;
   const hit = lruGet(volatileStudyCache, cacheKey);
   if (hit) {
     return { ok: true, deck: hit.deck, model: hit.model, via: hit.via, cached: true };
@@ -34,7 +34,7 @@ async function streamStudyCard(text, modelOverride, onPartial, externalSignal) {
       stream: true,
       temperature: 0.2,
       max_tokens: 1100,
-      messages: buildStudyMessages(text, s.target, hits)
+      messages: buildStudyMessages(text, s.target, hits, s.source)
     },
     activeModel,
     base
@@ -45,7 +45,7 @@ async function streamStudyCard(text, modelOverride, onPartial, externalSignal) {
     let cappedDeck = null;
     const raw = await readChatContent(res, (full) => {
       if (typeof onPartial !== "function") return;
-      const partial = extractPartialStudyDeck(full, text);
+      const partial = extractPartialStudyDeck(full, text, s.source);
       if (!partial) return;
       const sig = partial.grammarNote.length + ":" + partial.cards.length;
       if (sig !== lastEmitSignature) {
@@ -63,7 +63,7 @@ async function streamStudyCard(text, modelOverride, onPartial, externalSignal) {
       }
     }, touch);
 
-    const deck = cappedDeck || parseStudyCardJson(raw, text);
+    const deck = cappedDeck || parseStudyCardJson(raw, text, s.source);
     if (!deck) return { ok: false, status: 200, body: tr("bg.emptyStudy"), via: via };
     lruSet(volatileStudyCache, cacheKey, { deck: deck, model: activeModel, via: via });
     return { ok: true, deck: deck, model: activeModel, via: via };
@@ -81,13 +81,13 @@ async function translate(text) {
   const activeModel = String(s.model || DEFAULTS.model).trim();
   const base = stripSlashes(s.base);
   const hits = matchGlossaryHits(s.glossary, text);
-  const cacheKey = activeModel + "|" + s.target + "|" + base + "|" + glossarySignature(hits) + "|" + text;
+  const cacheKey = activeModel + "|" + s.target + "|" + sourceSetting(s) + "|" + base + "|" + glossarySignature(hits) + "|" + text;
   const hit = lruGet(volatileTranslateCache, cacheKey);
   if (hit) return { ok: true, ...hit, cached: true };
 
   const isIndex = isIndexModelOrHost(activeModel, base);
   const res = await callChatCompletion(
-    buildTranslateMessages(text, s.target, activeModel, base, hits),
+    buildTranslateMessages(text, s.target, activeModel, base, hits, s.source),
     s,
     isIndex ? 0.0 : 0.2,
     activeModel
@@ -109,14 +109,14 @@ async function generateStudyCard(text, modelOverride) {
   const base = stripSlashes(s.base);
   const activeModel = resolveStudyModel(s.model, modelOverride);
   const hits = matchGlossaryHits(s.glossary, text);
-  const cacheKey = activeModel + "|" + s.target + "|" + base + "|" + glossarySignature(hits) + "|" + text;
+  const cacheKey = activeModel + "|" + s.target + "|" + sourceSetting(s) + "|" + base + "|" + glossarySignature(hits) + "|" + text;
   const hit = lruGet(volatileStudyCache, cacheKey);
   if (hit) return { ok: true, ...hit, cached: true };
 
-  const res = await callChatCompletion(buildStudyMessages(text, s.target, hits), s, 0.2, activeModel, 1100);
+  const res = await callChatCompletion(buildStudyMessages(text, s.target, hits, s.source), s, 0.2, activeModel, 1100);
   if (!res.ok) return res;
 
-  const deck = parseStudyCardJson(res.content, text);
+  const deck = parseStudyCardJson(res.content, text, s.source);
   if (!deck) return { ok: false, status: 200, body: tr("bg.emptyStudy"), via: res.via };
   const out = { deck: deck, model: res.model, via: res.via };
   lruSet(volatileStudyCache, cacheKey, out);

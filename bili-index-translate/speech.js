@@ -136,9 +136,68 @@
     return tie || bestScore === 0 ? null : bestTag;
   }
 
-  /** The language to read the text with: what it shows, else en-US. */
-  function guessLanguage(text) {
-    return detectLanguage(text) || FALLBACK;
+  // The "Source language" setting, as the desktop app's SourceLanguages: the two-letter code that is stored
+  // (DeepL's source_lang only takes those), the English name prompts use and the Chinese name of the options page.
+  const AUTO = "auto";
+  const SOURCE_LANGUAGES = [
+    { code: "en", en: "English", zh: "英语" },
+    { code: "ja", en: "Japanese", zh: "日语" },
+    { code: "ko", en: "Korean", zh: "韩语" },
+    { code: "zh", en: "Chinese", zh: "中文" },
+    { code: "es", en: "Spanish", zh: "西班牙语" },
+    { code: "fr", en: "French", zh: "法语" },
+    { code: "de", en: "German", zh: "德语" },
+    { code: "it", en: "Italian", zh: "意大利语" },
+    { code: "pt", en: "Portuguese", zh: "葡萄牙语" },
+    { code: "ru", en: "Russian", zh: "俄语" }
+  ];
+
+  // Setting value → the BCP-47 tag a voice is looked up with (the desktop app's SpeechLanguage.Explicit).
+  const EXPLICIT_TAGS = {
+    en: "en-US", "en-us": "en-US", "en-gb": "en-GB",
+    ja: "ja-JP", jp: "ja-JP", "ja-jp": "ja-JP",
+    zh: "zh-CN", "zh-cn": "zh-CN", "zh-hans": "zh-CN",
+    "zh-hant": "zh-TW", "zh-tw": "zh-TW", "zh-hk": "zh-HK",
+    ko: "ko-KR", "ko-kr": "ko-KR",
+    es: "es-ES", fr: "fr-FR", de: "de-DE", it: "it-IT",
+    pt: "pt-PT", "pt-br": "pt-BR", ru: "ru-RU", el: "el-GR",
+    ar: "ar-SA", he: "he-IL", th: "th-TH", hi: "hi-IN",
+    nl: "nl-NL", pl: "pl-PL", tr: "tr-TR", sv: "sv-SE", uk: "uk-UA"
+  };
+
+  /** True for "auto", an empty value or anything that is not a string. */
+  function isAutoSource(value) {
+    const v = typeof value === "string" ? value.trim().toLowerCase() : "";
+    return v === "" || v === AUTO;
+  }
+
+  /** The listed language with exactly this code (case-sensitive: "JA" is a value outside the list), or null. */
+  function findSourceLanguage(code) {
+    return SOURCE_LANGUAGES.find((l) => l.code === code) || null;
+  }
+
+  /** The label of a choice: Chinese and English names in the Chinese interface, the English name otherwise. */
+  function sourceLabel(entry, uiLang) {
+    return /^zh/i.test(String(uiLang || "")) ? entry.zh + " \u00b7 " + entry.en : entry.en;
+  }
+
+  /** How prompts name the source language: the English name of a listed code, otherwise the value as it is. */
+  function promptName(value) {
+    const v = String(value == null ? "" : value).trim();
+    const hit = SOURCE_LANGUAGES.find((l) => l.code === v.toLowerCase());
+    return hit ? hit.en : v;
+  }
+
+  /** The tag to read with for an explicit setting, or null for "auto" and for a value with no known voice language. */
+  function speechTag(value) {
+    if (isAutoSource(value)) return null;
+    const key = String(value).trim().replace(/_/g, "-").toLowerCase();
+    return Object.prototype.hasOwnProperty.call(EXPLICIT_TAGS, key) ? EXPLICIT_TAGS[key] : null;
+  }
+
+  /** The language to read the text with: an explicit setting first, else what the text shows, else en-US. */
+  function guessLanguage(text, setting) {
+    return speechTag(setting) || detectLanguage(text) || FALLBACK;
   }
 
   /** The name of the language of `tag` in the interface language, e.g. "日语" or "Japanese"; the tag when unknown. */
@@ -152,7 +211,10 @@
     return String(tag);
   }
 
-  const api = { FALLBACK, primary, pickVoice, waitForVoices, detectLanguage, guessLanguage, languageName };
+  const api = {
+    FALLBACK, AUTO, SOURCE_LANGUAGES, primary, pickVoice, waitForVoices, detectLanguage, guessLanguage, languageName,
+    isAutoSource, findSourceLanguage, sourceLabel, promptName, speechTag
+  };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BiliSpeech = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

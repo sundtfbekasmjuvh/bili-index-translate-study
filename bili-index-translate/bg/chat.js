@@ -4,7 +4,7 @@
 (function (root) {
 "use strict";
 const isNode = typeof module !== "undefined" && module.exports;
-const { TIMEOUT_MS, tr, MAX_IMAGE_BYTES, arrayBufferToBase64, DEFAULTS, stripSlashes, MAX_ERROR_BODY, MAX_LEN, getSettings, lruGet, volatileTranslateCache, isIndexModelOrHost, lruSet, resolveVisionModel, sha256Hex, volatileVisionCache } = isNode ? require("./core.js") : root.BiliBg.core;
+const { TIMEOUT_MS, tr, MAX_IMAGE_BYTES, arrayBufferToBase64, DEFAULTS, stripSlashes, MAX_ERROR_BODY, MAX_LEN, getSettings, lruGet, volatileTranslateCache, isIndexModelOrHost, lruSet, resolveVisionModel, sha256Hex, volatileVisionCache, sourceSetting } = isNode ? require("./core.js") : root.BiliBg.core;
 const { attachIndexTemplateKwargs, stripThink, matchGlossaryHits, glossarySignature, buildTranslateMessages, buildVisionTranslateMessages, parseVisionDualOutput, parseGlossary, buildImmersiveBatchMessages, parseAnchoredSegments } = isNode ? require("./prompts.js") : root.BiliBg.prompts;
 const { postChat, retryRequest, openChatStream } = isNode ? require("./net.js") : root.BiliBg.net;
 const { textEngine, engineTranslate, textOnlyUnsupported, engineImmersiveBatch } = isNode ? require("./engines.js") : root.BiliBg.engines;
@@ -262,7 +262,7 @@ async function streamTranslation(text, onDelta, externalSignal) {
   const base = stripSlashes(s.base);
   const hits = matchGlossaryHits(s.glossary, text);
   const gSig = glossarySignature(hits);
-  const cacheKey = activeModel + "|" + s.target + "|" + base + "|" + gSig + "|" + text;
+  const cacheKey = activeModel + "|" + s.target + "|" + sourceSetting(s) + "|" + base + "|" + gSig + "|" + text;
   const hit = lruGet(volatileTranslateCache, cacheKey);
   if (hit) {
     return { ok: true, text: hit.text, model: hit.model, via: hit.via, glossaryHits: hits.length, cached: true };
@@ -274,7 +274,7 @@ async function streamTranslation(text, onDelta, externalSignal) {
       model: activeModel,
       stream: true,
       temperature: isIndex ? 0.0 : 0.2,
-      messages: buildTranslateMessages(text, s.target, activeModel, base, hits)
+      messages: buildTranslateMessages(text, s.target, activeModel, base, hits, s.source)
     },
     activeModel,
     base
@@ -307,7 +307,7 @@ async function streamVisionTranslation(imageDataUrl, modelOverride, onDelta, ext
   if (textOnly) return textOnlyUnsupported("bg.feature.image", textOnly);
   const activeModel = resolveVisionModel(s.visionModel, modelOverride);
   const base = stripSlashes(s.base);
-  const cacheKey = activeModel + "|" + s.target + "|" + base + "|" + (await sha256Hex(s.glossary)) + "|" + (await sha256Hex(dataUrl));
+  const cacheKey = activeModel + "|" + s.target + "|" + sourceSetting(s) + "|" + base + "|" + (await sha256Hex(s.glossary)) + "|" + (await sha256Hex(dataUrl));
   const hit = lruGet(volatileVisionCache, cacheKey);
   if (hit) {
     return { ok: true, ...hit, cached: true };
@@ -319,7 +319,7 @@ async function streamVisionTranslation(imageDataUrl, modelOverride, onDelta, ext
       stream: true,
       temperature: 0.0,
       max_tokens: 1024,
-      messages: buildVisionTranslateMessages(dataUrl, s.target, activeModel, base, s.glossary)
+      messages: buildVisionTranslateMessages(dataUrl, s.target, activeModel, base, s.glossary, s.source)
     },
     activeModel,
     base
@@ -381,7 +381,7 @@ async function streamImmersiveBatch(rawItems, modelOverride, onProgress, externa
       continue;
     }
     const itemHits = matchGlossaryHits(parsedEntries, txt);
-    const key = activeModel + "|" + s.target + "|" + base + "|" + glossarySignature(itemHits) + "|" + txt;
+    const key = activeModel + "|" + s.target + "|" + sourceSetting(s) + "|" + base + "|" + glossarySignature(itemHits) + "|" + txt;
     const hit = lruGet(volatileTranslateCache, key);
     if (hit) {
       finalSegments[i] = hit.text;
@@ -405,8 +405,8 @@ async function streamImmersiveBatch(rawItems, modelOverride, onProgress, externa
 
   const messages =
     uncachedTexts.length === 1
-      ? buildTranslateMessages(uncachedTexts[0], s.target, activeModel, base, batchHits)
-      : buildImmersiveBatchMessages(uncachedTexts, s.target, activeModel, base, batchHits);
+      ? buildTranslateMessages(uncachedTexts[0], s.target, activeModel, base, batchHits, s.source)
+      : buildImmersiveBatchMessages(uncachedTexts, s.target, activeModel, base, batchHits, s.source);
 
   const body = attachIndexTemplateKwargs(
     {
@@ -438,7 +438,7 @@ async function streamImmersiveBatch(rawItems, modelOverride, onProgress, externa
           if (commitCache) {
             const origText = uncachedTexts[subIdx];
             const itemHits = matchGlossaryHits(parsedEntries, origText);
-            const cKey = activeModel + "|" + s.target + "|" + base + "|" + glossarySignature(itemHits) + "|" + origText;
+            const cKey = activeModel + "|" + s.target + "|" + sourceSetting(s) + "|" + base + "|" + glossarySignature(itemHits) + "|" + origText;
             lruSet(volatileTranslateCache, cKey, {
               text: val,
               model: activeModel,

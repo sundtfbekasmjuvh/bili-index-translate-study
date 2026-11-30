@@ -118,6 +118,24 @@ test.describe("选项页", () => {
 
   test("Reset defaults 恢复官方地址且不发请求", async ({ context, extensionId, serviceWorker, upstream }) => {
     const options = await openOptions(context, extensionId);
+    // 先取消: 表单和存储都不变, 也不发请求.
+    const before = await serviceWorker.evaluate(async () => ({
+      sync: await chrome.storage.sync.get(null),
+      local: await chrome.storage.local.get(["glossary", "key"])
+    }));
+    options.once("dialog", (d) => d.dismiss());
+    await options.locator("#reset").click();
+    await expect(options.locator("#key")).toHaveValue("e2e-key");
+    await expect(options.locator("#base")).toHaveValue(upstream.base);
+    await expect(options.locator("#status")).toHaveText("");
+    expect(
+      await serviceWorker.evaluate(async () => ({
+        sync: await chrome.storage.sync.get(null),
+        local: await chrome.storage.local.get(["glossary", "key"])
+      }))
+    ).toEqual(before);
+
+    options.once("dialog", (d) => d.accept());
     await options.locator("#reset").click();
     // 恢复默认后界面语言回到"自动", 即选项页所见的浏览器语言, 它随运行测试的机器而不同.
     const browserIsChinese = /^zh\b/i.test(await options.evaluate(() => chrome.i18n.getUILanguage()));

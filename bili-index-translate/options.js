@@ -15,6 +15,7 @@ const DEFAULTS = {
   immersiveModel: "Index-Translate-2B",
   visionModel: "Index-Translate-35B-A3B",
   target: "中文",
+  source: "auto",
   uiLang: "auto"
 };
 
@@ -72,7 +73,23 @@ function applyPageLanguage(setting) {
   }
   syncGlossaryBadge();
   buildLevelOptions();
+  buildSourceOptions();
   renderAnnotateKnown();
+}
+
+// The Source language choices, labelled in the interface language. A saved value that is not listed
+// (one typed into storage by hand, or a code of a later version) is shown as it is and kept selected,
+// so saving does not change it. Without `selected` the current choice is kept.
+function buildSourceOptions(selected) {
+  const select = $("source");
+  const keep = selected === undefined ? select.value : selected;
+  const auto = select.querySelector('option[value="auto"]');
+  select.replaceChildren(
+    auto,
+    ...BiliSpeech.SOURCE_LANGUAGES.map((l) => new Option(BiliSpeech.sourceLabel(l, uiLang), l.code))
+  );
+  if (!BiliSpeech.isAutoSource(keep) && !BiliSpeech.findSourceLanguage(keep)) select.add(new Option(keep, keep));
+  select.value = BiliSpeech.isAutoSource(keep) ? "auto" : keep;
 }
 
 function setStatus(text, isError) {
@@ -419,6 +436,7 @@ function fillForm(s, localCfg) {
   $("target").value = s.target;
   $("uiLang").value = normalizeUiLang(s.uiLang);
   applyPageLanguage($("uiLang").value);
+  buildSourceOptions(typeof s.source === "string" ? s.source : "auto");
   ensureSelectValue($("model"), s.model || DEFAULTS.model);
   ensureSelectValue($("immersiveModel"), s.immersiveModel || DEFAULTS.immersiveModel);
   ensureSelectValue($("visionModel"), s.visionModel || DEFAULTS.visionModel);
@@ -444,6 +462,7 @@ function readForm() {
       immersiveModel: $("immersiveModel").value,
       visionModel: $("visionModel").value,
       target: $("target").value.trim() || DEFAULTS.target,
+      source: $("source").value,
       uiLang: normalizeUiLang($("uiLang").value)
     },
     local: {
@@ -452,6 +471,21 @@ function readForm() {
       ...readAnnotate()
     }
   };
+}
+
+// Fills the form with the built-in service: OpenAI-compatible format, its address, no relay, the default
+// models and its API key (so a key meant for another service is not sent there). The glossary and the
+// other settings stay as they are, and nothing is saved until the user presses Save.
+function restoreDefaultEndpoint() {
+  $("apiType").value = "openai";
+  $("base").value = DEFAULTS.base;
+  $("proxy").value = "";
+  ensureSelectValue($("model"), DEFAULTS.model);
+  ensureSelectValue($("immersiveModel"), DEFAULTS.immersiveModel);
+  ensureSelectValue($("visionModel"), DEFAULTS.visionModel);
+  $("key").value = LOCAL_DEFAULTS.key;
+  syncApiTypeUi();
+  setStatus(tr("opt.endpointFilled"));
 }
 
 function requestHostAccess(urls) {
@@ -544,7 +578,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("annotateList").addEventListener("click", onAnnotateListClick);
   $("annotateClear").addEventListener("click", clearKnownWords);
   loadAnnotateKnown();
+  $("restoreEndpoint").addEventListener("click", restoreDefaultEndpoint);
   $("reset").addEventListener("click", async () => {
+    // Everything goes, the glossary and the API key too, and nothing can bring them back: ask first.
+    const stored = chrome.storage.local ? await chrome.storage.local.get({ glossary: "" }) : { glossary: "" };
+    const rules = Math.max(countGlossaryRules(stored.glossary), countGlossaryRules($("glossary").value));
+    if (!window.confirm(tr("opt.resetConfirm", rules))) return;
     fillForm(DEFAULTS, LOCAL_DEFAULTS);
     await chrome.storage.sync.set(DEFAULTS);
     // LOCAL_DEFAULTS turns annotation off and restores the levels; the saved words are not touched.

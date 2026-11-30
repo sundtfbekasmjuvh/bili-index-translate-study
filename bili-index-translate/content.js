@@ -48,6 +48,8 @@
 
   // Voice choice and language guess for reading aloud (speech.js, the desktop app's rules).
   const SPEECH = globalThis.BiliSpeech;
+  // The "Source language" setting: "auto" or a code such as "ja". An explicit one decides the voice.
+  let sourceSetting = "auto";
   const VOICE_WAIT_MS = 1500;
   const NOTICE_MS = 5000;
 
@@ -154,9 +156,9 @@
   }
 
   // The language to read a selection with: the script it is written in, and for Latin script a few very
-  // common words (en, es, fr, de, it, pt); en-US when nothing is clear.
+  // common words (en, es, fr, de, it, pt); en-US when nothing is clear. An explicit Source language setting wins.
   function inferQuickLang(text) {
-    return SPEECH.guessLanguage(text);
+    return SPEECH.guessLanguage(text, sourceSetting);
   }
 
   function extractForeignPhrase(collocationText) {
@@ -1426,7 +1428,7 @@
     return {
       text: currentSourceText,
       translation: currentTranslatedText,
-      sourceLanguage: SPEECH.detectLanguage(currentSourceText) || ""
+      sourceLanguage: SPEECH.speechTag(sourceSetting) || SPEECH.detectLanguage(currentSourceText) || ""
     };
   }
 
@@ -1766,14 +1768,17 @@
 
   if (chrome && chrome.storage && chrome.storage.sync) {
     try {
-      chrome.storage.sync.get({ uiLang: "auto" }, (cfg) => {
+      chrome.storage.sync.get({ uiLang: "auto", source: "auto" }, (cfg) => {
         void (chrome.runtime && chrome.runtime.lastError);
+        sourceSetting = cfg && typeof cfg.source === "string" ? cfg.source : "auto";
         applyUiLang(cfg && cfg.uiLang);
         // Set once the saved language is in effect; the end-to-end tests wait for it.
         window.__biliIndexTranslateLang = uiLang;
       });
       chrome.storage.onChanged.addListener((changes, area) => {
-        if (area !== "sync" || !changes.uiLang) return;
+        if (area !== "sync") return;
+        if (changes.source) sourceSetting = typeof changes.source.newValue === "string" ? changes.source.newValue : "auto";
+        if (!changes.uiLang) return;
         applyUiLang(changes.uiLang.newValue);
         window.__biliIndexTranslateLang = uiLang;
       });

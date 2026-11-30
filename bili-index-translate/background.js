@@ -5,6 +5,11 @@
 const I18N =
   typeof module !== "undefined" && module.exports ? require("./i18n.js") : (importScripts("i18n.js"), globalThis.BiliI18n);
 
+// Source language catalogue and language guessing (promptName, speechTag, guessLanguage). Loaded like i18n.js;
+// the files of bg/ reach it as globalThis.BiliSpeech.
+const SPEECH =
+  typeof module !== "undefined" && module.exports ? require("./speech.js") : (importScripts("speech.js"), globalThis.BiliSpeech);
+
 // Pure functions of "annotate hard words only" mode (word picking, prompt, reply parsing). Loaded like i18n.js.
 const ANNOTATE =
   typeof module !== "undefined" && module.exports ? require("./annotate.js") : (importScripts("annotate.js"), globalThis.BiliAnnotate);

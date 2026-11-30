@@ -5,6 +5,7 @@
 "use strict";
 const isNode = typeof module !== "undefined" && module.exports;
 const I18N = isNode ? require("../i18n.js") : root.BiliI18n;
+const SPEECH = isNode ? require("../speech.js") : root.BiliSpeech;
 
 const DEFAULTS = {
   base: "https://index-translate.bilibili.com/v1",
@@ -20,6 +21,7 @@ const DEFAULTS = {
   immersiveModel: "Index-Translate-2B",
   visionModel: "Index-Translate-35B-A3B",
   target: "中文",
+  source: "auto",
   uiLang: "auto"
 };
 
@@ -187,6 +189,12 @@ async function getSettings() {
   return { ...syncCfg, glossary: String(localCfg.glossary || ""), key: String(localCfg.key ?? "") };
 }
 
+// The source language as cache keys and prompts see it: "auto", or the saved value as it is.
+function sourceSetting(s) {
+  const v = s && typeof s.source === "string" ? s.source.trim() : "";
+  return SPEECH.isAutoSource(v) ? "auto" : v;
+}
+
 function isIndexModelOrHost(model, baseUrl) {
   const m = String(model || "").trim();
   const b = String(baseUrl || "").trim();
@@ -230,6 +238,7 @@ function contentScriptFiles(manifest) {
 
 const api = {
   isIndexModelOrHost,
+  sourceSetting,
   RETRY_POLICY,
   TIMEOUT_MS,
   tr,

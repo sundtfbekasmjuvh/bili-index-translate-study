@@ -99,6 +99,7 @@
     small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
     code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
     .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+    .row.inline-row { margin-top: 8px; }
     button {
       padding: 7.5px 15px;
       font: 600 13px/1.3 inherit;
@@ -171,6 +172,9 @@
         <label for="base"><span data-i18n="base.label">Base URL</span></label>
         <input id="base" type="url" placeholder="https://index-translate.bilibili.com/v1" required>
         <small data-i18n="base.help">OpenAI-compatible root (<code>/chat/completions</code> is appended automatically), or the full translate endpoint when the API format is DeepLX.</small>
+        <div class="row inline-row">
+          <button type="button" id="restoreEndpoint" data-i18n="button.restoreEndpoint">Restore default endpoint</button>
+        </div>
 
         <label for="apiType"><span data-i18n="apiType.label">API format</span></label>
         <select id="apiType">
@@ -271,6 +275,12 @@
         </div>
         <small data-i18n="key.help">The API key is stored on this device only and is not synced to your browser account. Target examples: <code>中文</code>, <code>繁體中文</code>, <code>English</code>, <code>日本語</code>, <code>한국어</code>.</small>
 
+        <label for="source"><span data-i18n="source.label">Source language</span></label>
+        <select id="source">
+          <option value="auto" data-i18n="source.auto">Auto-detect</option>
+        </select>
+        <small data-i18n="source.help">Auto-detect is usually enough; choosing the language improves accuracy and decides which voice reads the text aloud (for example Japanese written only in kanji).</small>
+
         <label for="uiLang"><span data-i18n="uiLang.label">Interface language</span></label>
         <select id="uiLang">
           <option value="auto" data-i18n="uiLang.auto">Auto (browser language)</option>
@@ -342,6 +352,7 @@
   </div>
 
   <script src="i18n.js"></script>
+  <script src="speech.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

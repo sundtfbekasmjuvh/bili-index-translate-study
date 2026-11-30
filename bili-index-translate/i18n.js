@@ -213,6 +213,9 @@
       "opt.failed": "Failed: {0}",
       "opt.noResponse": "no response",
       "opt.reset": "Defaults restored.",
+      "opt.resetConfirm":
+        "Restore ALL settings to their defaults?\n\nThis also clears the glossary ({0} rules) and the API key. It cannot be undone. Words marked as known are kept.",
+      "opt.endpointFilled": "Default endpoint filled in. Press Save to apply it.",
       "opt.annot.hsk": "HSK {0}",
       "opt.annot.hsk79": "HSK 7-9",
       "opt.annot.top": "The {0} most common words count as known",
@@ -436,6 +439,9 @@
       "opt.failed": "失败：{0}",
       "opt.noResponse": "没有响应",
       "opt.reset": "已恢复默认设置。",
+      "opt.resetConfirm":
+        "要把全部设置恢复为默认值吗？\n\n术语表（{0} 条规则）和 API Key 也会被清空，无法撤销。已标为“认识”的词不受影响。",
+      "opt.endpointFilled": "已填入默认接口，点保存后生效。",
       "opt.annot.hsk": "HSK {0} 级",
       "opt.annot.hsk79": "HSK 7-9 级",
       "opt.annot.top": "最常用的前 {0} 个词算认识",
@@ -512,6 +518,9 @@
       "target.label": "目标语言",
       "key.help":
         "API Key 只保存在本机，不随浏览器账号同步。目标语言示例：<code>中文</code>、<code>繁體中文</code>、<code>English</code>、<code>日本語</code>、<code>한국어</code>。",
+      "source.label": "原文语言",
+      "source.auto": "自动检测",
+      "source.help": "自动检测通常够用；明确指定能提高准确度，也决定朗读用哪种语音（例如只用汉字写的日文词）。",
       "uiLang.label": "界面语言",
       "uiLang.auto": "自动（跟随浏览器语言）",
       "uiLang.help": "作用于本页、翻译面板、学习卡片和右键菜单；保存后生效。",
@@ -536,6 +545,7 @@
       "button.save": "保存",
       "button.test": "保存并测试",
       "button.reset": "恢复默认",
+      "button.restoreEndpoint": "恢复默认接口",
       "shortcuts.vision":
         "<strong>零 OCR 框选识图与图片：</strong> <kbd>Alt+S</kbd> 框选任意图片、漫画对话框、图表或暂停的视频画面（也可右键图片）· 译文流式显示，并可用 <kbd>S</kbd> 打开学习卡片和朗读。",
       "shortcuts.immersive":
