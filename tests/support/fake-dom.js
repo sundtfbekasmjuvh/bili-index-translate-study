@@ -140,7 +140,8 @@ class FakeElement {
 
   // Runs the listeners on this element, then on its ancestors (bubbling), unless one stops propagation.
   dispatch(type, init = {}) {
-    const event = { type, target: this, shiftKey: false, ...init, propagationStopped: false };
+    // isTrusted: true stands for the reader's own click; pass { isTrusted: false } for one made by page script.
+    const event = { type, target: this, shiftKey: false, isTrusted: true, ...init, propagationStopped: false };
     event.stopPropagation = () => (event.propagationStopped = true);
     event.preventDefault = () => {};
     for (let n = this; n && !event.propagationStopped; n = n.parentNode) {
