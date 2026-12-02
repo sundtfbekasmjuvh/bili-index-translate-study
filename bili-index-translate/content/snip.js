@@ -16,7 +16,7 @@
    * Returns { startRegionSnip, cancelRegionSnip }.
    */
   function create(ctx) {
-    const { tr, SNIP_MASK_ID, hideAll, showResult, triggerImageTranslate } = ctx;
+    const { tr, fromReader, SNIP_MASK_ID, hideAll, showResult, triggerImageTranslate } = ctx;
 
     let snipMask = null;
 
@@ -133,7 +133,7 @@
       };
 
       const onEsc = (ev) => {
-        if (ev.key === "Escape") {
+        if (fromReader(ev) && ev.key === "Escape") {
           ev.preventDefault();
           ev.stopPropagation();
           cleanupListeners();
@@ -144,11 +144,13 @@
 
       mask.addEventListener("contextmenu", (ev) => {
         ev.preventDefault();
+        if (!fromReader(ev)) return;
         cleanupListeners();
         cancelRegionSnip();
       });
 
       mask.addEventListener("mousedown", (ev) => {
+        if (!fromReader(ev)) return;
         if (ev.button !== 0) {
           cleanupListeners();
           cancelRegionSnip();
@@ -168,6 +170,7 @@
       });
 
       mask.addEventListener("mousemove", (ev) => {
+        if (!fromReader(ev)) return;
         if (!dragging) return;
         const x0 = Math.min(startX, ev.clientX);
         const y0 = Math.min(startY, ev.clientY);
@@ -180,7 +183,7 @@
       });
 
       mask.addEventListener("mouseup", (ev) => {
-        if (!dragging) return;
+        if (!fromReader(ev) || !dragging) return;
         dragging = false;
         cleanupListeners();
 
