@@ -108,7 +108,7 @@ test.describe("识图直译", () => {
     const panel = page.locator("#bili-index-translate-panel");
     const info = { menuItemId: "bili-translate-image", srcUrl: upstream.origin + "/sample.png" };
 
-    await page.locator("#sample").dispatchEvent("contextmenu");
+    await page.locator("#sample").click({ button: "right" }); // a real right click: synthetic events are ignored
     await clickContextMenu(serviceWorker, page, info);
     await expect(panel.locator(".bit-vision-src")).toHaveText("原文" + VISION_SOURCE);
     const [req] = requestsOf(upstream, "vision");

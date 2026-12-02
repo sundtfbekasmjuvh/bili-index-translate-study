@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using BiliIndexTranslate.Core.Settings;
 
 namespace BiliIndexTranslate.Core.Translation;
 
@@ -36,15 +37,17 @@ public static partial class VisionPromptBuilder
         return m;
     }
 
-    public static string BuildPromptText(string targetLanguagePromptName, bool isIndex, string? glossaryText = null)
+    public static string BuildPromptText(string targetLanguagePromptName, bool isIndex, string? glossaryText = null, string? sourceLanguage = null)
     {
         var entries = GlossaryEngine.Parse(glossaryText).Take(28).ToList();
+        var explicitSource = !SourceLanguages.IsAuto(sourceLanguage);
 
         if (isIndex)
         {
             var tgtName = PromptBuilder.NormalizeChineseLanguageName(targetLanguagePromptName);
             var prompt =
                 $"请识别图片中的文本并将其翻译为{tgtName}。\n" +
+                (explicitSource ? $"图片中的原文是{SourceLanguages.ChinesePromptName(sourceLanguage!)}。\n" : string.Empty) +
                 $"严格按以下两段标记依次输出，不要输出任何多余解释：\n" +
                 $"{TranslationTag}对应的{tgtName}译文\n" +
                 $"{SourceTag}逐字准确抄录图片中的原始文本（保持原拼写不变）";
@@ -59,6 +62,7 @@ public static partial class VisionPromptBuilder
 
         var enPrompt =
             $"Read the text in the image and translate it into {targetLanguagePromptName}.\n" +
+            (explicitSource ? $"The text in the image is {SourceLanguages.PromptName(sourceLanguage!)}.\n" : string.Empty) +
             $"Output strictly using these two prefixes in order, with no extra commentary:\n" +
             $"{TranslationTag}<{targetLanguagePromptName} translation>\n" +
             $"{SourceTag}<exact original text from image>";
@@ -77,11 +81,12 @@ public static partial class VisionPromptBuilder
         string targetLanguagePromptName,
         bool stream = true,
         string? baseUrl = null,
-        string? glossaryText = null)
+        string? glossaryText = null,
+        string? sourceLanguage = null)
     {
         var effectiveModel = ResolveVisionModel(model);
         var isIndex = PromptBuilder.IsIndexModelOrHost(effectiveModel, baseUrl);
-        var promptText = BuildPromptText(targetLanguagePromptName, isIndex, glossaryText);
+        var promptText = BuildPromptText(targetLanguagePromptName, isIndex, glossaryText, sourceLanguage);
 
         var contentArray = new JsonArray
         {

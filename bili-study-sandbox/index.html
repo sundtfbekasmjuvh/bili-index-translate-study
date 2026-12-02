@@ -586,6 +586,9 @@ Sovereign Scheduler => 主权调度器</textarea>
       });
     })();
   </script>
+  <!-- The demo drives the content script with synthetic events; this flag lets it accept them. Only a page script
+       running in the same world can see it, so the real extension (an isolated world) never does. -->
+  <script>window.__biliStudySandbox = true;</script>
   <!-- ext:content-scripts -->
 </body>
 </html>

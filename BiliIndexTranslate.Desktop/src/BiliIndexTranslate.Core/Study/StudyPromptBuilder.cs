@@ -43,8 +43,12 @@ public static class StudyPromptBuilder
     {
         if (IsSimplifiedChinese(targetLanguageCode, targetLanguagePromptName))
         {
+            var sourceLine = Settings.SourceLanguages.IsAuto(sourceLanguage)
+                ? string.Empty
+                : $"输入的原文是{Settings.SourceLanguages.ChinesePromptName(sourceLanguage)}。\n";
             return
                 "你是一位精通多语种词汇学与语法的语言私教。\n" +
+                sourceLine +
                 "严格语言规则（必须遵守）：\n" +
                 "1. 仅 \"term\"、\"surface\"、\"reading\"、\"example.source\" 以及 \"collocations\" 中的外语短语保留原外语。\n" +
                 "2. 其余所有解释字段（\"grammarNote\"、\"pos\"、\"register\"、\"meaning\"、\"nuance\"、\"memoryAid\"、搭配括号内释义、\"example.target\"）必须 100% 使用现代标准简体中文！即使输入是日语汉字词（如「木漏れ日」「一期一会」）或韩语/法语，也严禁使用日文写释义，严禁夹杂繁体字。\n" +

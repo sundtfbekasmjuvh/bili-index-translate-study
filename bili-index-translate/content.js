@@ -46,6 +46,17 @@
     return I18N.translate(uiLang, key, ...args);
   }
 
+  // Our buttons, shortcuts and the selection trigger answer only the reader. The panels live in the page's DOM and
+  // a page script can also dispatch mouse and key events, so it could otherwise press our buttons, switch to the
+  // 35B model, mark words as known, or start translations and the whole-page immersive mode, each costing a
+  // request. The study sandbox runs this file as a page script and drives it with synthetic events; it sets
+  // window.__biliStudySandbox first. A page cannot set that for the extension: content scripts run in an isolated
+  // world that does not see the page's globals.
+  const ALLOW_SYNTHETIC_EVENTS = window.__biliStudySandbox === true;
+  function fromReader(e) {
+    return ALLOW_SYNTHETIC_EVENTS || !!(e && e.isTrusted);
+  }
+
   // Voice choice and language guess for reading aloud (speech.js, the desktop app's rules).
   const SPEECH = globalThis.BiliSpeech;
   // The "Source language" setting: "auto" or a code such as "ja". An explicit one decides the voice.
@@ -359,6 +370,7 @@
     mainSpeakBtn.appendChild(makeIcon("speaker"));
     mainSpeakBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (!fromReader(e)) return;
       if (currentSourceText) speakText(currentSourceText, inferQuickLang(currentSourceText), e.shiftKey, "main");
     });
 
@@ -370,6 +382,7 @@
     mainCopyBtn.appendChild(makeIcon("copy"));
     mainCopyBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (!fromReader(e)) return;
       if (currentTranslatedText) copyToClipboard(currentTranslatedText, mainCopyBtn, "");
     });
 
@@ -385,6 +398,7 @@
 
     studyTriggerBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (!fromReader(e)) return;
       toggleStudyCard();
     });
 
@@ -393,7 +407,9 @@
     closeBtn.type = "button";
     closeBtn.setAttribute("aria-label", tr("panel.close"));
     closeBtn.textContent = "\u00d7";
-    closeBtn.addEventListener("click", hideAll);
+    closeBtn.addEventListener("click", (e) => {
+      if (fromReader(e)) hideAll();
+    });
 
     actions.appendChild(mainSpeakBtn);
     actions.appendChild(mainCopyBtn);
@@ -467,6 +483,7 @@
     syncCompactBtn();
     studyCompactBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (!fromReader(e)) return;
       toggleCompactMode();
     });
 
@@ -476,6 +493,7 @@
     syncSpeedBtn();
     studySpeedBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (!fromReader(e)) return;
       toggleStudyModel();
     });
 
@@ -487,6 +505,7 @@
     studyQuizBtn.style.display = "none";
     studyQuizBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (!fromReader(e)) return;
       toggleQuizMode();
     });
 
@@ -498,6 +517,7 @@
     studyCopyBtn.appendChild(makeIcon("copy"));
     studyCopyBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (!fromReader(e)) return;
       copyActiveStudyCard();
     });
 
@@ -508,6 +528,7 @@
     closeBtn.textContent = "\u00d7";
     closeBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (!fromReader(e)) return;
       hideStudyCard();
     });
 
@@ -619,7 +640,7 @@
 
   function enableDrag(handle, targetEl, onStartDrag) {
     handle.addEventListener("mousedown", (e) => {
-      if (e.button !== 0 || e.target.closest("button")) return;
+      if (!fromReader(e) || e.button !== 0 || e.target.closest("button")) return;
       e.preventDefault();
       if (onStartDrag) onStartDrag();
       const startRect = targetEl.getBoundingClientRect();
@@ -1069,7 +1090,8 @@
     retry.className = "bit-retry-btn";
     retry.type = "button";
     retry.textContent = tr("study.retry");
-    retry.addEventListener("click", () => {
+    retry.addEventListener("click", (e) => {
+      if (!fromReader(e)) return;
       if (studyState && studyState.sourceText) {
         openStudyCard(studyState.sourceText, studyState.anchor, studyDragged);
       }
@@ -1110,7 +1132,7 @@
       chip.type = "button";
       if (i === activeIdx) chip.setAttribute("data-active", "");
       chip.textContent = i + 1 + ". " + c.term;
-      chip.addEventListener("click", () => selectCardIndex(i));
+      chip.addEventListener("click", (e) => fromReader(e) && selectCardIndex(i));
       chipList.appendChild(chip);
     });
 
@@ -1123,7 +1145,7 @@
     prevBtn.title = tr("study.prev");
     nameFromTitle(prevBtn);
     prevBtn.textContent = "\u2039";
-    prevBtn.addEventListener("click", () => stepCard(-1));
+    prevBtn.addEventListener("click", (e) => fromReader(e) && stepCard(-1));
 
     const nextBtn = document.createElement("button");
     nextBtn.className = "bit-step-btn";
@@ -1131,7 +1153,7 @@
     nextBtn.title = tr("study.next");
     nameFromTitle(nextBtn);
     nextBtn.textContent = "\u203a";
-    nextBtn.addEventListener("click", () => stepCard(1));
+    nextBtn.addEventListener("click", (e) => fromReader(e) && stepCard(1));
 
     stepGroup.appendChild(prevBtn);
     stepGroup.appendChild(nextBtn);
@@ -1309,14 +1331,14 @@
     const ttsLabel = document.createElement("span");
     ttsLabel.textContent = tr("study.speak");
     ttsBtn.appendChild(ttsLabel);
-    ttsBtn.addEventListener("click", () => speakText(card.term, deck.sourceLang, false));
+    ttsBtn.addEventListener("click", (e) => fromReader(e) && speakText(card.term, deck.sourceLang, false));
 
     const slowBtn = document.createElement("button");
     slowBtn.className = "bit-tts-slow";
     slowBtn.type = "button";
     slowBtn.title = tr("study.slowTitle");
     slowBtn.textContent = "0.7x";
-    slowBtn.addEventListener("click", () => speakText(card.term, deck.sourceLang, true));
+    slowBtn.addEventListener("click", (e) => fromReader(e) && speakText(card.term, deck.sourceLang, true));
 
     ttsSeg.appendChild(ttsBtn);
     ttsSeg.appendChild(slowBtn);
@@ -1335,7 +1357,8 @@
         const maskText = document.createElement("span");
         maskText.textContent = tr("study.reveal");
         meanBox.appendChild(maskText);
-        meanBox.addEventListener("click", () => {
+        meanBox.addEventListener("click", (e) => {
+          if (!fromReader(e)) return;
           if (!studyState.revealedIndices) studyState.revealedIndices = {};
           studyState.revealedIndices[idx] = true;
           renderStudyDeck(true);
@@ -1366,7 +1389,8 @@
           pill.type = "button";
           pill.title = tr("study.collocSpeak");
           pill.textContent = item;
-          pill.addEventListener("click", () => {
+          pill.addEventListener("click", (e) => {
+            if (!fromReader(e)) return;
             speakText(extractForeignPhrase(item), deck.sourceLang, false);
           });
           colList.appendChild(pill);
@@ -1399,14 +1423,14 @@
         exTts.title = tr("study.exampleSpeak");
         nameFromTitle(exTts);
         exTts.appendChild(makeIcon("speaker"));
-        exTts.addEventListener("click", () => speakText(card.example.source, deck.sourceLang, false));
+        exTts.addEventListener("click", (e) => fromReader(e) && speakText(card.example.source, deck.sourceLang, false));
 
         const exSlow = document.createElement("button");
         exSlow.className = "bit-tts-mini";
         exSlow.type = "button";
         exSlow.title = tr("study.exampleSlow");
         exSlow.textContent = "0.7x";
-        exSlow.addEventListener("click", () => speakText(card.example.source, deck.sourceLang, true));
+        exSlow.addEventListener("click", (e) => fromReader(e) && speakText(card.example.source, deck.sourceLang, true));
 
         exAudio.appendChild(exTts);
         exAudio.appendChild(exSlow);
@@ -1725,6 +1749,7 @@
 
   const { startRegionSnip, cancelRegionSnip } = globalThis.BiliContent.snip.create({
     tr,
+    fromReader,
     SNIP_MASK_ID,
     hideAll,
     showResult,
@@ -1745,6 +1770,7 @@
     isImmActive
   } = globalThis.BiliContent.immersive.create({
     tr,
+    fromReader,
     drawOnNextFrame,
     cancelFrameJob,
     setOnlyText,
@@ -1808,7 +1834,7 @@
   }
 
   document.addEventListener("mouseup", (e) => {
-    if (e.button !== 0) return;
+    if (!fromReader(e) || e.button !== 0) return;
     if (
       (panel && panel.contains(e.target)) ||
       (studyPanel && studyPanel.contains(e.target)) ||
@@ -1826,6 +1852,7 @@
   });
 
   document.addEventListener("mousedown", (e) => {
+    if (!fromReader(e)) return;
     const inMain = panel && panel.contains(e.target);
     const inStudy = studyPanel && studyPanel.contains(e.target);
     if (!inMain && !inStudy && (isOpen() || isStudyOpen())) {
@@ -1836,6 +1863,7 @@
   document.addEventListener(
     "contextmenu",
     (e) => {
+      if (!fromReader(e)) return;
       lastContextTarget = e.target;
       lastContextPoint = { x: e.clientX, y: e.clientY };
     },
@@ -1848,6 +1876,7 @@
   // E / Shift+E = speak example (1x / 0.7x) | F = flip self-test | D = compact/detailed
   // M = 9B/35B model toggle | C = copy card/translation | 1-4 or ←/→ = switch cards | Esc = close
   document.addEventListener("keydown", (e) => {
+    if (!fromReader(e)) return;
     if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyA" || e.key === "a" || e.key === "A")) {
       e.preventDefault();
       toggleImmersivePage();

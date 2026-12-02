@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using BiliIndexTranslate.Core.Localization;
+using BiliIndexTranslate.Core.Settings;
 
 namespace BiliIndexTranslate.Core.Translation;
 
@@ -65,7 +66,8 @@ public sealed class VisionTranslationService
             request.TargetLanguagePromptName,
             stream: canStream,
             baseUrl: request.BaseUrl,
-            glossaryText: request.GlossaryText);
+            glossaryText: request.GlossaryText,
+            sourceLanguage: request.SourceLanguage);
 
         var sw = Stopwatch.StartNew();
         TransportResponse response;
@@ -181,7 +183,8 @@ public sealed class VisionTranslationService
         var gHash = string.IsNullOrEmpty(req.GlossaryText)
             ? string.Empty
             : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(req.GlossaryText)));
-        return $"{model}|{req.TargetLanguageCode}|{req.BaseUrl}|{req.UseRelay}|{gHash}|{imgHash}";
+        var sourceKey = SourceLanguages.IsAuto(req.SourceLanguage) ? "auto" : req.SourceLanguage.Trim().ToLowerInvariant();
+        return $"{model}|{req.TargetLanguageCode}|{req.BaseUrl}|{req.UseRelay}|{sourceKey}|{gHash}|{imgHash}";
     }
 
     private bool TryGetCached(string key, out ImageTranslationResult? value)

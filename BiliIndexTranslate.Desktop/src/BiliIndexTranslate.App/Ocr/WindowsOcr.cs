@@ -1,3 +1,5 @@
+using BiliIndexTranslate.Core.Ocr;
+using BiliIndexTranslate.Core.Settings;
 using BiliIndexTranslate.Core.Translation;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
@@ -18,8 +20,12 @@ internal enum OcrFailure
     Error,
 }
 
-/// <summary>Recognized text or the reason there is none. The text itself never goes to a log.</summary>
-internal sealed record OcrOutcome(string Text, OcrFailure Failure, string? Detail = null)
+/// <summary>
+/// Recognized text or the reason there is none. The text itself never goes to a log. <see cref="EngineLanguage"/> is the
+/// language tag of the engine that was used; <see cref="SourceLanguageMissing"/> is true when an explicit Source language
+/// was set but no OCR language pack for it is installed, so the profile-language engine was used instead.
+/// </summary>
+internal sealed record OcrOutcome(string Text, OcrFailure Failure, string? Detail = null, string? EngineLanguage = null, bool SourceLanguageMissing = false)
 {
     public bool IsSuccess => Failure == OcrFailure.None;
 }
@@ -30,7 +36,7 @@ internal sealed record OcrOutcome(string Text, OcrFailure Failure, string? Detai
 /// </summary>
 internal static class WindowsOcr
 {
-    public static async Task<OcrOutcome> RecognizeAsync(string pngDataUrl, CancellationToken ct)
+    public static async Task<OcrOutcome> RecognizeAsync(string pngDataUrl, string? sourceLanguage, CancellationToken ct)
     {
         try
         {
@@ -38,8 +44,9 @@ internal static class WindowsOcr
             var bytes = DecodeDataUrl(pngDataUrl);
             if (bytes is null) return new OcrOutcome(string.Empty, OcrFailure.InvalidImage, "data URL");
 
-            var engine = OcrEngine.TryCreateFromUserProfileLanguages();
-            if (engine is null) return new OcrOutcome(string.Empty, OcrFailure.EngineUnavailable);
+            var engine = CreateEngine(sourceLanguage, out var missing);
+            if (engine is null) return new OcrOutcome(string.Empty, OcrFailure.EngineUnavailable, null, null, missing);
+            var engineLanguage = engine.RecognizerLanguage?.LanguageTag;
 
             SoftwareBitmap bitmap;
             try
@@ -57,8 +64,8 @@ internal static class WindowsOcr
                 var result = await engine.RecognizeAsync(bitmap).AsTask(ct).ConfigureAwait(false);
                 var text = OcrText.Join(result.Lines.Select(LineText));
                 return text.Length == 0
-                    ? new OcrOutcome(string.Empty, OcrFailure.NoText)
-                    : new OcrOutcome(text, OcrFailure.None);
+                    ? new OcrOutcome(string.Empty, OcrFailure.NoText, null, engineLanguage, missing)
+                    : new OcrOutcome(text, OcrFailure.None, null, engineLanguage, missing);
             }
         }
         catch (OperationCanceledException)
@@ -69,6 +76,38 @@ internal static class WindowsOcr
         {
             return new OcrOutcome(string.Empty, OcrFailure.Error, ex.GetType().Name);
         }
+    }
+
+    /// <summary>
+    /// With an explicit Source language, the engine for that language if its OCR pack is installed; otherwise (or for "auto")
+    /// the engine for the user's profile languages. <paramref name="missing"/> is true when a language was asked for and not found.
+    /// </summary>
+    private static OcrEngine? CreateEngine(string? sourceLanguage, out bool missing)
+    {
+        missing = false;
+        if (!SourceLanguages.IsAuto(sourceLanguage))
+        {
+            try
+            {
+                var tags = OcrEngine.AvailableRecognizerLanguages.Select(l => l.LanguageTag).ToList();
+                var tag = OcrLanguageChoice.Choose(tags, sourceLanguage);
+                if (tag is not null)
+                {
+                    var language = new Windows.Globalization.Language(tag);
+                    if (OcrEngine.IsLanguageSupported(language))
+                    {
+                        var chosen = OcrEngine.TryCreateFromLanguage(language);
+                        if (chosen is not null) return chosen;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // A malformed tag or a platform error: fall back to the profile languages below.
+            }
+            missing = true;
+        }
+        return OcrEngine.TryCreateFromUserProfileLanguages();
     }
 
     /// <summary>
