@@ -170,7 +170,8 @@ internal sealed class VisionController : IDisposable
             settings.RelayPrefix,
             settings.ApiKey,
             settings.GlossaryText,
-            settings.ApiFormat);
+            settings.ApiFormat,
+            settings.SourceLanguage);
 
         var seq = ++_visionSeq;
         var cts = new CancellationTokenSource();
@@ -264,7 +265,7 @@ internal sealed class VisionController : IDisposable
         OcrOutcome ocr;
         try
         {
-            ocr = await Task.Run(() => WindowsOcr.RecognizeAsync(dataUrl, cts.Token), cts.Token).ConfigureAwait(false);
+            ocr = await Task.Run(() => WindowsOcr.RecognizeAsync(dataUrl, s.SourceLanguage, cts.Token), cts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -282,7 +283,7 @@ internal sealed class VisionController : IDisposable
             _post(() =>
             {
                 if (seq != _visionSeq || !_visionActive) return;
-                _log.Warn("vision", $"local OCR failed: {ocr.Failure} {ocr.Detail}");
+                _log.Warn("vision", $"local OCR failed: {ocr.Failure} {ocr.Detail}{OcrEngineLog(ocr, s.SourceLanguage)}");
                 _popup.ShowError(baseSnapshot, OcrError(ocr), null);
             });
             return;
@@ -295,7 +296,7 @@ internal sealed class VisionController : IDisposable
         _post(() =>
         {
             if (seq != _visionSeq || !_visionActive) return;
-            _log.Info("vision", $"local OCR ok, chars={ocr.Text.Length}");
+            _log.Info("vision", $"local OCR ok, chars={ocr.Text.Length}{OcrEngineLog(ocr, s.SourceLanguage)}");
             _popup.ShowLoading(srcSnap, Loc.T("Vision_LocalTranslating", modelLabel));
         });
 
@@ -353,6 +354,14 @@ internal sealed class VisionController : IDisposable
         });
     }
 
+    /// <summary>Log suffix naming the OCR engine language tag and, when an explicit Source language had no OCR pack, that the system language was used instead. Tags only, never recognized text.</summary>
+    private static string OcrEngineLog(OcrOutcome ocr, string? sourceLanguage)
+    {
+        var engine = string.IsNullOrEmpty(ocr.EngineLanguage) ? string.Empty : $", engine={ocr.EngineLanguage}";
+        var fallback = ocr.SourceLanguageMissing ? $", no OCR language pack for source '{sourceLanguage}', used the system languages" : string.Empty;
+        return engine + fallback;
+    }
+
     private static string OcrFailureMessage(OcrOutcome ocr) => ocr.Failure switch
     {
         OcrFailure.EngineUnavailable => Loc.T("Ocr_EngineUnavailable"),
@@ -380,15 +389,15 @@ internal sealed class VisionController : IDisposable
         CancelOcrCopy();
         var cts = new CancellationTokenSource();
         _ocrCopyCts = cts;
-        _ = RunOcrCopyAsync(cap.DataUrl, cts);
+        _ = RunOcrCopyAsync(cap.DataUrl, _settings().SourceLanguage, cts);
     }
 
-    private async Task RunOcrCopyAsync(string dataUrl, CancellationTokenSource cts)
+    private async Task RunOcrCopyAsync(string dataUrl, string sourceLanguage, CancellationTokenSource cts)
     {
         OcrOutcome ocr;
         try
         {
-            ocr = await Task.Run(() => WindowsOcr.RecognizeAsync(dataUrl, cts.Token), cts.Token).ConfigureAwait(false);
+            ocr = await Task.Run(() => WindowsOcr.RecognizeAsync(dataUrl, sourceLanguage, cts.Token), cts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -407,7 +416,7 @@ internal sealed class VisionController : IDisposable
             var title = Loc.T("Ocr_CopyTitle");
             if (!ocr.IsSuccess)
             {
-                _log.Warn("ocr", $"copy: recognition failed: {ocr.Failure} {ocr.Detail}");
+                _log.Warn("ocr", $"copy: recognition failed: {ocr.Failure} {ocr.Detail}{OcrEngineLog(ocr, sourceLanguage)}");
                 _showNotice(title, OcrFailureMessage(ocr), true);
                 return;
             }
@@ -415,7 +424,7 @@ internal sealed class VisionController : IDisposable
             var count = ocr.Text.EnumerateRunes().Count();
             if (ClipboardFallback.TryWriteText(ocr.Text))
             {
-                _log.Info("ocr", $"copy: ok, chars={count}");
+                _log.Info("ocr", $"copy: ok, chars={count}{OcrEngineLog(ocr, sourceLanguage)}");
                 _showNotice(title, Loc.T("Ocr_Copied", count), false);
             }
             else

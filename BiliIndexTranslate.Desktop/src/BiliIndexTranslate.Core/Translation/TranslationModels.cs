@@ -76,7 +76,8 @@ public sealed record ImageTranslationRequest(
     string RelayPrefix,
     string ApiKey,
     string GlossaryText = "",
-    ApiFormat Format = ApiFormat.OpenAi);
+    ApiFormat Format = ApiFormat.OpenAi,
+    string SourceLanguage = "auto");
 
 public sealed record ImageTranslationDelta(
     string Translation,
