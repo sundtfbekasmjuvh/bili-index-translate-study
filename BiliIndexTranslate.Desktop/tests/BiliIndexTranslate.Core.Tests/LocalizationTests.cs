@@ -101,6 +101,7 @@ public class UiTextTests
         // Core code that picks text by key (not UiText itself, which holds every key) counts as a user of the keys too.
         files.Add(Path.GetFullPath(Path.Combine(dir, "..", "BiliIndexTranslate.Core", "Localization", "CardCaption.cs")));
         files.Add(Path.GetFullPath(Path.Combine(dir, "..", "BiliIndexTranslate.Core", "Translation", "EndpointFormatCheck.cs")));
+        files.Add(Path.GetFullPath(Path.Combine(dir, "..", "BiliIndexTranslate.Core", "Translation", "GlossaryPreview.cs")));
         Assert.NotEmpty(files);
         Assert.All(files, f => Assert.True(File.Exists(f), "missing " + f));
 
