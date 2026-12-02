@@ -43,8 +43,8 @@ test.describe("无障碍", () => {
   });
 
   test("关闭面板时焦点回到打开前的元素", async ({ page }) => {
-    // A mouse drag would blur the page's own control, so the selection is made in script and the
-    // mouseup is dispatched while the control still has focus.
+    // A mouse drag would blur the page's own control, so the selection is made in script and only the
+    // mouse release is real, while the control still has focus.
     await page.evaluate(() => {
       const b = document.createElement("button");
       b.id = "page-btn";
@@ -56,11 +56,12 @@ test.describe("无障碍", () => {
       range.selectNodeContents(p);
       getSelection().removeAllRanges();
       getSelection().addRange(range);
-      const r = p.getBoundingClientRect();
-      p.dispatchEvent(
-        new MouseEvent("mouseup", { bubbles: true, button: 0, clientX: r.left + 5, clientY: r.top + 5 })
-      );
     });
+    // A real mouse release over the text, without a press: the extension only answers real input, and a press
+    // would move focus away from the page button, which is what this test must keep.
+    const r = await page.locator("#p-sentence").boundingBox();
+    await page.mouse.move(r.x + 5, r.y + 5);
+    await page.mouse.up();
     const panel = page.locator(MAIN);
     await expect(panel.locator(".bit-body")).toHaveText("译文：" + SENTENCE);
     await expect(page.locator("#page-btn")).toBeFocused();
