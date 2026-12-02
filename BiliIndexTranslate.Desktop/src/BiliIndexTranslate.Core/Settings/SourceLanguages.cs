@@ -35,6 +35,13 @@ public static class SourceLanguages
     /// <summary>The listed language with exactly this code (case-sensitive, so "JA" is kept as typed), or null.</summary>
     public static SourceLanguage? Find(string? code) => All.FirstOrDefault(l => string.Equals(l.Code, code, StringComparison.Ordinal));
 
+    /// <summary>How Chinese prompts name the source language: the Chinese name when the value is a listed code, otherwise the value as it is.</summary>
+    public static string ChinesePromptName(string value)
+    {
+        var trimmed = value.Trim();
+        return All.FirstOrDefault(l => l.Code.Equals(trimmed, StringComparison.OrdinalIgnoreCase))?.ChineseName ?? trimmed;
+    }
+
     /// <summary>How the prompts name the source language: the English name when the value is a listed code, otherwise the value as it is.</summary>
     public static string PromptName(string value)
     {
