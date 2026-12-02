@@ -184,7 +184,7 @@ test("超时按空闲时间计: 一直有数据的长回复不被切断, 停滞�
   await settle();
   assert.equal(settled, false);
   t.mock.timers.tick(1000);
-  assert.deepEqual(await stalled, { ok: false, status: 0, body: "Request timed out after 35 s" });
+  assert.deepEqual(await stalled, { ok: false, status: 0, body: "Request timed out after 35 s", kind: "timeout" });
 });
 
 test("streamTranslation 把网络异常报告为 status 0", async () => {
@@ -193,7 +193,7 @@ test("streamTranslation 把网络异常报告为 status 0", async () => {
     throw new TypeError("fetch failed");
   };
   const res = await bg.streamTranslation(unique("hello"), () => {});
-  assert.deepEqual(res, { ok: false, status: 0, body: "fetch failed" });
+  assert.deepEqual(res, { ok: false, status: 0, body: "fetch failed", kind: "network" });
 });
 
 test("streamTranslation 在调用方中止时返回 cancelled, 不再推送增量", async () => {

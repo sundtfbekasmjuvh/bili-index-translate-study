@@ -112,17 +112,44 @@ function abortableDelay(ms, signal) {
 // `status`; retryAfter(r) gives its Retry-After header value; discard(r) frees the previous body. Thrown
 // errors (network, timeout, cancel) pass straight through. onWait() is called when a wait starts and when
 // the next attempt starts, so an idle timer cannot fire in between. Cancelling during the wait rejects.
-async function retryRequest(attempt, { retryAfter, discard, signal, onWait }) {
+// status(r) is the status that decides whether to retry (default r.status); DeepLX passes deeplxStatus, because
+// a rate limited node often answers HTTP 200 with {"code":429}. onRetry(n) is called as retry number n begins,
+// so a caller whose later attempt throws still knows how many retries came before.
+async function retryRequest(attempt, { retryAfter, discard, signal, onWait, status, onRetry }) {
   for (let retried = 0; ; retried++) {
     const r = await attempt();
-    if (!RETRY_POLICY.statuses.includes(r.status) || retried >= RETRY_POLICY.maxRetries) return r;
+    const effective = status ? status(r) : r.status;
+    if (!RETRY_POLICY.statuses.includes(effective) || retried >= RETRY_POLICY.maxRetries) return r;
     const wait = retryDelayMs(retryAfter(r), retried);
     if (wait === null) return r;
     if (discard) await discard(r);
+    if (onRetry) onRetry(retried + 1);
     if (onWait) onWait();
     await abortableDelay(wait, signal);
     if (onWait) onWait();
   }
+}
+
+// The status that counts for a retry of a DeepLX answer: HTTP 200 with a non-200 numeric "code" in the body
+// stands for that code; anything else is the HTTP status.
+function deeplxStatus(r) {
+  if (r.status !== 200) return r.status;
+  try {
+    const data = JSON.parse(r.raw);
+    if (data && typeof data.code === "number" && data.code !== 200) return data.code;
+  } catch (_) {}
+  return r.status;
+}
+
+// A failure result for an error thrown by a request, for the panel: kind says "timeout" or "network" (a failed
+// fetch is a TypeError) so it can show the matching advice; retries is how many automatic retries came before.
+function errorResult(err, retries, via) {
+  const res = { ok: false, status: 0, body: String((err && err.message) || err) };
+  if (via) res.via = via;
+  const kind = err && err.kind === "timeout" ? "timeout" : err instanceof TypeError ? "network" : "";
+  if (kind) res.kind = kind;
+  if (retries > 0) res.retries = retries;
+  return res;
 }
 
 // ---- API & Streaming --------------------------------------------------------------------
@@ -149,7 +176,9 @@ async function sendRequest(url, method, headers, bodyText, externalSignal) {
     return { ok: res.ok, status: res.status, raw: raw, retryAfter: retryAfter };
   } catch (err) {
     if (err && err.name === "AbortError") {
-      throw new Error(externalSignal && externalSignal.aborted ? "Cancelled" : tr("bg.timeout", TIMEOUT_MS / 1000));
+      const stop = new Error(externalSignal && externalSignal.aborted ? "Cancelled" : tr("bg.timeout", TIMEOUT_MS / 1000));
+      if (!(externalSignal && externalSignal.aborted)) stop.kind = "timeout";
+      throw stop;
     }
     throw err;
   } finally {
@@ -190,6 +219,8 @@ async function openChatStream(prefix, key, body, signal) {
 
 const api = {
   retryRequest,
+  deeplxStatus,
+  errorResult,
   postJson,
   sendRequest,
   postChat,

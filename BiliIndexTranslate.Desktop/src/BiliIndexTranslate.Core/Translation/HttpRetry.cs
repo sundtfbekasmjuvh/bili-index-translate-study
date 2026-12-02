@@ -74,20 +74,23 @@ public sealed class HttpRetry
     /// retry; a streamed reply that has already handed text to the caller says no, so output is never repeated.
     /// <paramref name="onRetry"/> receives the number of retries made so far each time one is about to start, so a caller whose
     /// later attempt fails with an exception still knows how many retries preceded it.
+    /// <paramref name="effectiveStatus"/> says which status decides whether to retry; the default is the HTTP status. A DeepLX
+    /// service that is rate limited often answers HTTP 200 with <c>{"code":429}</c>, so that path passes <see cref="DeeplxProtocol.EffectiveStatus"/>.
     /// Cancelling during the wait throws <see cref="OperationCanceledException"/> and no further request is sent.
     /// </summary>
-    public async Task<RetryOutcome> RunAsync(Func<Task<TransportResponse>> attempt, CancellationToken ct, Func<bool>? mayRetry = null, Action<int>? onRetry = null)
+    public async Task<RetryOutcome> RunAsync(Func<Task<TransportResponse>> attempt, CancellationToken ct, Func<bool>? mayRetry = null, Action<int>? onRetry = null, Func<TransportResponse, int>? effectiveStatus = null)
     {
         for (var retried = 0; ; retried++)
         {
             var response = await attempt().ConfigureAwait(false);
-            if (!IsRetryableStatus(response.StatusCode) || retried >= MaxRetries || mayRetry?.Invoke() == false)
+            var status = effectiveStatus?.Invoke(response) ?? response.StatusCode;
+            if (!IsRetryableStatus(status) || retried >= MaxRetries || mayRetry?.Invoke() == false)
                 return new RetryOutcome(response, retried);
             var wait = DelayFor(response.RetryAfter, retried, out var fromServer);
             if (wait is not { } delay) return new RetryOutcome(response, retried);
 
             onRetry?.Invoke(retried + 1);
-            _log?.Invoke($"retry {retried + 1}/{MaxRetries} after HTTP {response.StatusCode}, waiting {delay.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture)} ms{(fromServer ? " (Retry-After)" : string.Empty)}");
+            _log?.Invoke($"retry {retried + 1}/{MaxRetries} after HTTP {status}, waiting {delay.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture)} ms{(fromServer ? " (Retry-After)" : string.Empty)}");
             await _delay(delay, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
         }

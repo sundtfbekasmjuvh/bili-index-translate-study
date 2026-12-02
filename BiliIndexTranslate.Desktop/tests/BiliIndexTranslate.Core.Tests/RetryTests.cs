@@ -419,13 +419,70 @@ public class TranslatorRetryTests
     }
 
     [Fact]
-    public async Task ADeeplxBodyWithAServiceCode_IsNotAnHttpStatus_AndIsNotRetried()
+    public async Task ADeeplxBody_WithCode429_On200_IsRetried_AndSucceeds()
     {
-        var transport = new SequencedTransport().Ok("""{"code":429,"message":"Too many requests"}""");
+        var transport = new SequencedTransport().Ok("""{"code":429,"message":"Too many requests"}""").Ok(RetryTestData.DeeplxOk);
         var rec = new RecordingRetry();
-        var ex = await Assert.ThrowsAsync<TranslationException>(() => Translate(transport, rec.Create(), req: RetryTestData.Req(ApiFormat.Deeplx)));
+        var result = await Translate(transport, rec.Create(random: 0.5), req: RetryTestData.Req(ApiFormat.Deeplx));
+        Assert.Equal("你好", result.Translation);
+        Assert.Equal(2, transport.Requests);
+        Assert.Equal(["retry 1/2 after HTTP 429, waiting 500 ms"], rec.Log);
+    }
+
+    [Fact]
+    public async Task ADeeplxBody_WithCode429_OnEveryAttempt_FailsAsHttp429_WithTheRetryCount()
+    {
+        var transport = new SequencedTransport()
+            .Ok("""{"code":429,"message":"Too many requests"}""")
+            .Ok("""{"code":429,"message":"Too many requests"}""")
+            .Ok("""{"code":429,"message":"Too many requests"}""");
+        var ex = await Assert.ThrowsAsync<TranslationException>(() => Translate(transport, new RecordingRetry().Create(), req: RetryTestData.Req(ApiFormat.Deeplx)));
+        Assert.Equal(3, transport.Requests);
+        Assert.Equal(429, ex.Error.StatusCode);
+        Assert.Equal(2, ex.Error.Retries);
+    }
+
+    [Fact]
+    public async Task ADeeplxBody_WithCode400_On200_IsNotRetried()
+    {
+        var transport = new SequencedTransport().Ok("""{"code":400,"message":"bad request"}""");
+        var ex = await Assert.ThrowsAsync<TranslationException>(() => Translate(transport, new RecordingRetry().Create(), req: RetryTestData.Req(ApiFormat.Deeplx)));
         Assert.Equal(1, transport.Requests);
+        Assert.Equal(400, ex.Error.StatusCode);
         Assert.Equal(0, ex.Error.Retries);
+    }
+
+    [Fact]
+    public async Task ADeeplxServiceCodeAfterARetry_AndAnUnreadableAnswerAfterARetry_CarryTheRetryCount()
+    {
+        var code = new SequencedTransport().Status(503).Ok("""{"code":401,"message":"bad token"}""");
+        var ex1 = await Assert.ThrowsAsync<TranslationException>(() => Translate(code, new RecordingRetry().Create(), req: RetryTestData.Req(ApiFormat.Deeplx)));
+        Assert.Equal(401, ex1.Error.StatusCode);
+        Assert.Equal(1, ex1.Error.Retries);
+
+        var unreadable = new SequencedTransport().Status(503).Ok("""{"nothing":true}""");
+        var ex2 = await Assert.ThrowsAsync<TranslationException>(() => Translate(unreadable, new RecordingRetry().Create(), req: RetryTestData.Req(ApiFormat.Deeplx)));
+        Assert.Equal(TranslationErrorKind.InvalidResponse, ex2.Error.Kind);
+        Assert.Equal(1, ex2.Error.Retries);
+    }
+
+    [Fact]
+    public async Task StudyCardAndVisionHttpErrors_CarryTheServersReason()
+    {
+        const string body = """{"error":{"message":"Incorrect API key provided"}}""";
+        var study = await Assert.ThrowsAsync<TranslationException>(
+            () => new StudyCardService(new SequencedTransport().Status(401, body: body), retry: new RecordingRetry().Create()).GenerateAsync(RetryTestData.Req(), CancellationToken.None));
+        Assert.Equal(401, study.Error.StatusCode);
+        Assert.Contains("Incorrect API key provided", study.Error.Message);
+
+        var vision = await Assert.ThrowsAsync<TranslationException>(
+            () => new VisionTranslationService(new SequencedTransport().Status(403, body: body), retry: new RecordingRetry().Create()).TranslateImageAsync(RetryTestData.Image(), CancellationToken.None));
+        Assert.Equal(403, vision.Error.StatusCode);
+        Assert.Contains("Incorrect API key provided", vision.Error.Message);
+
+        var html = await Assert.ThrowsAsync<TranslationException>(
+            () => new StudyCardService(new SequencedTransport().Status(502, body: "<html>bad gateway</html>"), retry: new RecordingRetry().Create()).GenerateAsync(RetryTestData.Req(), CancellationToken.None));
+        Assert.DoesNotContain("<html>", html.Error.Message);
     }
 
     // ---- the retry count on errors that are not the final HTTP status -----------------------------
@@ -472,13 +529,13 @@ public class TranslatorRetryTests
     }
 
     [Fact]
-    public async Task AnUnparsableAnswerAfterARetry_IsNotGivenARetryCount()
+    public async Task AnUnparsableAnswerAfterARetry_CarriesTheRetryCount()
     {
-        // Only failures of the sending are counted; a 200 that cannot be read is the service's answer, not a transport failure.
+        // The retries happened whatever the last answer was, so the error says so ("Retried 1 time(s) automatically.").
         var transport = new SequencedTransport().Status(503).Ok("not json");
         var ex = await Assert.ThrowsAsync<TranslationException>(() => Translate(transport, new RecordingRetry().Create()));
         Assert.Equal(TranslationErrorKind.InvalidResponse, ex.Error.Kind);
-        Assert.Equal(0, ex.Error.Retries);
+        Assert.Equal(1, ex.Error.Retries);
     }
 
     // ---- streaming ------------------------------------------------------------------------------

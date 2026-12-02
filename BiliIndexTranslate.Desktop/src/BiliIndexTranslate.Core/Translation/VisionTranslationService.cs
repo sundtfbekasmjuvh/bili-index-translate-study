@@ -136,7 +136,7 @@ public sealed class VisionTranslationService
 
         if (response.StatusCode is < 200 or >= 300)
         {
-            throw new TranslationException(ErrorText.HttpFailure(response.StatusCode, null, route) with { Retries = retries });
+            throw new TranslationException(ErrorText.HttpFailure(response.StatusCode, HttpErrorDetail.FromBody(response.Body), route) with { Retries = retries });
         }
 
         string rawFinal;
@@ -151,14 +151,14 @@ public sealed class VisionTranslationService
                 var kind = parseErr is not null && parseErr.Contains("empty translation", StringComparison.OrdinalIgnoreCase)
                     ? TranslationErrorKind.EmptyResult
                     : TranslationErrorKind.InvalidResponse;
-                throw new TranslationException(ErrorText.FromEnglish(kind, parseErr ?? ErrorText.En("Err_UnreadableVision"), route, response.StatusCode));
+                throw new TranslationException(ErrorText.FromEnglish(kind, parseErr ?? ErrorText.En("Err_UnreadableVision"), route, response.StatusCode) with { Retries = retries });
             }
             rawFinal = rawText;
         }
 
         var (translation, extractedSource) = VisionPromptBuilder.ParseDualOutput(rawFinal);
         if (string.IsNullOrWhiteSpace(translation))
-            throw new TranslationException(ErrorText.Create(TranslationErrorKind.EmptyResult, "Err_NoReadableText", route, response.StatusCode));
+            throw new TranslationException(ErrorText.Create(TranslationErrorKind.EmptyResult, "Err_NoReadableText", route, response.StatusCode) with { Retries = retries });
 
         var hitCount = extractedSource.Length > 0
             ? GlossaryEngine.MatchHits(request.GlossaryText, extractedSource).Count

@@ -7,7 +7,7 @@ const isNode = typeof module !== "undefined" && module.exports;
 const { API_TYPE_DEEPLX, DEFAULTS, stripSlashes, tr, MAX_ERROR_BODY, DEEPLX_LABEL, CUSTOM_LABEL, API_TYPE_CUSTOM, lruGet, volatileTranslateCache, lruSet, RETRY_POLICY, sourceSetting } = isNode ? require("./core.js") : root.BiliBg.core;
 const { isSimplifiedChineseTarget } = isNode ? require("./prompts.js") : root.BiliBg.prompts;
 const SPEECH = isNode ? require("../speech.js") : root.BiliSpeech;
-const { retryRequest, postJson, sendRequest } = isNode ? require("./net.js") : root.BiliBg.net;
+const { retryRequest, deeplxStatus, errorResult, postJson, sendRequest } = isNode ? require("./net.js") : root.BiliBg.net;
 
 // ---- DeepLX-compatible translate endpoints -------------------------------------------------
 // Contract: POST { text, source_lang, target_lang } -> { code: 200, data: "translation" }.
@@ -131,21 +131,26 @@ async function deeplxRequest(s, text, externalSignal) {
   const req = buildDeeplxRequest(relay || s.base, s.key, text, s.target, s.source);
 
   let r;
+  let retries = 0;
+  const failed = (res) => (retries > 0 ? { ...res, retries: retries } : res);
   try {
     r = await retryRequest(() => postJson(req.url, req.headers, req.body, externalSignal), {
       retryAfter: (x) => x.retryAfter,
-      signal: externalSignal
+      signal: externalSignal,
+      status: deeplxStatus,
+      onRetry: (n) => (retries = n)
     });
   } catch (err) {
     if (externalSignal && externalSignal.aborted) {
       return { ok: false, cancelled: true, status: 0, body: "Cancelled" };
     }
-    return { ok: false, status: 0, body: String((err && err.message) || err) };
+    return errorResult(err, retries);
   }
   if (!r.ok) {
-    return { ok: false, status: r.status, body: r.raw.slice(0, MAX_ERROR_BODY), via: via };
+    return failed({ ok: false, status: r.status, body: r.raw.slice(0, MAX_ERROR_BODY), via: via });
   }
-  return { ...parseDeeplxResponse(r.raw, r.status), via: via };
+  const parsed = parseDeeplxResponse(r.raw, r.status);
+  return { ...(parsed.ok ? parsed : failed(parsed)), via: via };
 }
 
 // lineBatch: a DeepLX service translates line by line, so paragraphs can share one request.
@@ -372,18 +377,21 @@ async function customRequest(s, tpl, texts, externalSignal) {
   if (req.error) return { ok: false, status: 0, body: req.error };
 
   let r;
+  let retries = 0;
   try {
     r = await retryRequest(() => sendRequest(req.url, tpl.method, req.headers, req.body, externalSignal), {
       retryAfter: (x) => x.retryAfter,
-      signal: externalSignal
+      signal: externalSignal,
+      onRetry: (n) => (retries = n)
     });
   } catch (err) {
     if (externalSignal && externalSignal.aborted) {
       return { ok: false, cancelled: true, status: 0, body: "Cancelled" };
     }
-    return { ok: false, status: 0, body: String((err && err.message) || err) };
+    return errorResult(err, retries);
   }
-  return { ...parseCustomResponse(r.raw, r.status, r.ok, tpl, texts.length), via: via };
+  const parsed = parseCustomResponse(r.raw, r.status, r.ok, tpl, texts.length);
+  return { ...(!parsed.ok && retries > 0 ? { ...parsed, retries: retries } : parsed), via: via };
 }
 
 function customEngine(s) {
