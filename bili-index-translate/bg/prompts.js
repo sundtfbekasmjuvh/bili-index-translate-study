@@ -6,6 +6,8 @@
 const isNode = typeof module !== "undefined" && module.exports;
 const { isIndexModelOrHost } = isNode ? require("./core.js") : root.BiliBg.core;
 const SPEECH = isNode ? require("../speech.js") : root.BiliSpeech;
+// Glossary parser and whole-word matcher (glossary.js); the names stay exported from here.
+const { parseGlossary, matchGlossaryHits, glossarySignature, resetGlossaryCache } = isNode ? require("../glossary.js") : root.BiliGlossary;
 
 // The English name of an explicit source language setting ("Japanese"), or "" while it is "auto" or empty.
 // The prompts of the Index models are a fixed Chinese template and do not name the source language.
@@ -17,14 +19,6 @@ function sourceName(source) {
   return SPEECH.isAutoSource(source) ? "" : SPEECH.promptName(source);
 }
 
-// Parsed glossary cache in RAM (rebuilt only when user edits options).
-let cachedGlossaryRaw = null;
-let cachedGlossaryEntries = [];
-
-function resetGlossaryCache() {
-  cachedGlossaryRaw = null;
-  cachedGlossaryEntries = [];
-}
 // Strip CoT <think>...</think> blocks if present (official Qwen3.5 / Index-Translate safeguard).
 function stripThink(raw) {
   let s = String(raw || "");
@@ -38,70 +32,8 @@ function stripThink(raw) {
 
 // ---- Dynamic Hit-Only Glossary & Official instTrans Constrained Prompt Engine ------------
 
-function parseGlossary(rawText) {
-  const raw = String(rawText || "");
-  if (raw === cachedGlossaryRaw) return cachedGlossaryEntries;
-
-  const entries = [];
-  const seen = new Set();
-  const lines = raw.split(/\r?\n/);
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#") || line.startsWith("//")) continue;
-
-    let src = "";
-    let tgt = "";
-    const arrowMatch = /^(.*?)\s*(?:=>|->|→|\t|=)\s*(.+)$/.exec(line);
-    if (arrowMatch) {
-      src = arrowMatch[1].trim();
-      tgt = arrowMatch[2].trim();
-    } else {
-      src = line;
-      tgt = line;
-    }
-
-    if (!src || !tgt) continue;
-    const key = src.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    entries.push({ source: src, target: tgt, lower: key });
-  }
-
-  entries.sort((a, b) => b.source.length - a.source.length);
-
-  cachedGlossaryRaw = raw;
-  cachedGlossaryEntries = entries;
-  return entries;
-}
-
-function matchGlossaryHits(glossaryTextOrEntries, sourceText, maxHits = 24) {
-  const entries = Array.isArray(glossaryTextOrEntries)
-    ? glossaryTextOrEntries
-    : parseGlossary(glossaryTextOrEntries);
-  if (!entries || entries.length === 0) return [];
-
-  const hay = String(sourceText || "").toLowerCase();
-  if (!hay) return [];
-
-  const hits = [];
-  for (let i = 0; i < entries.length; i++) {
-    const e = entries[i];
-    if (hay.includes(e.lower)) {
-      hits.push({ source: e.source, target: e.target });
-      if (hits.length >= maxHits) break;
-    }
-  }
-  return hits;
-}
-
 function hasInlineBacktickCode(text) {
   return /`[^`\r\n]{1,120}`/.test(String(text || ""));
-}
-
-function glossarySignature(hits) {
-  if (!hits || hits.length === 0) return "";
-  return hits.map((h) => h.source + "->" + h.target).join(";");
 }
 
 function isSimplifiedChineseTarget(target) {

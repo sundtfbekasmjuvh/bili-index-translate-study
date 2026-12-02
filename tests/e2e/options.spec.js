@@ -64,6 +64,39 @@ test.describe("选项页", () => {
     await options.close();
   });
 
+  test("术语表预览: 输入一句话实时显示命中的条目, 整词匹配, 没有命中时提示, 接口类型不是 OpenAI 兼容时置灰", async ({ context, extensionId }) => {
+    const options = await openOptions(context, extensionId);
+    const preview = options.locator("#glossaryPreview");
+    await expect(preview).toHaveText("");
+
+    await options.locator("#glossary").fill("Enter key => 回车键\nkey => 钥匙\nconfig* => 配置");
+    await options.locator("#glossaryTry").fill("Press the Enter key, then find your key.");
+    await expect(preview).toHaveText("命中 2 条：Enter key → 回车键；key → 钥匙");
+
+    await options.locator("#glossaryTry").fill("Press the Enter key.");
+    await expect(preview).toHaveText("命中 1 条：Enter key → 回车键");
+
+    await options.locator("#glossaryTry").fill("Use the keyboard.");
+    await expect(preview).toHaveText("没有命中");
+
+    await options.locator("#glossaryTry").fill("Open the configuration.");
+    await expect(preview).toHaveText("命中 1 条：config → 配置");
+
+    // 改术语表, 预览跟着变.
+    await options.locator("#glossary").fill("keyboard => 键盘");
+    await expect(preview).toHaveText("没有命中");
+    await options.locator("#glossaryTry").fill("Use the keyboard.");
+    await expect(preview).toHaveText("命中 1 条：keyboard → 键盘");
+
+    await options.locator("#apiType").selectOption("deeplx");
+    await expect(options.locator("#glossaryTry")).toBeDisabled();
+    await expect(preview).toHaveText("");
+    await options.locator("#apiType").selectOption("openai");
+    await expect(options.locator("#glossaryTry")).toBeEnabled();
+    await expect(preview).toHaveText("命中 1 条：keyboard → 键盘");
+    await options.close();
+  });
+
   test("旧版本留在同步存储里的 API key 在打开选项页时移到本机存储, 之后的请求仍带这个 key", async ({ context, extensionId, serviceWorker, upstream }) => {
     await serviceWorker.evaluate(async () => {
       await chrome.storage.local.remove("key");
