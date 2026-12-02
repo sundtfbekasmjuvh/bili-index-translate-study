@@ -9,6 +9,10 @@ const SPEECH = isNode ? require("../speech.js") : root.BiliSpeech;
 
 // The English name of an explicit source language setting ("Japanese"), or "" while it is "auto" or empty.
 // The prompts of the Index models are a fixed Chinese template and do not name the source language.
+function sourceNameZh(source) {
+  return SPEECH.isAutoSource(source) ? "" : SPEECH.promptNameZh(source);
+}
+
 function sourceName(source) {
   return SPEECH.isAutoSource(source) ? "" : SPEECH.promptName(source);
 }
@@ -138,7 +142,7 @@ function buildTranslateMessages(text, target, model, baseUrl, glossaryHits = [],
       return [
         {
           role: "user",
-          content: "请将以下文本翻译为" + tgtName + "，直接输出翻译结果，不要进行任何解释。\n\n" + clean
+          content: "请将以下" + sourceNameZh(source) + "文本翻译为" + tgtName + "，直接输出翻译结果，不要进行任何解释。\n\n" + clean
         }
       ];
     }
@@ -156,7 +160,9 @@ function buildTranslateMessages(text, target, model, baseUrl, glossaryHits = [],
       {
         role: "user",
         content:
-          "请将以下文本翻译成" +
+          "请将以下" +
+          sourceNameZh(source) +
+          "文本翻译成" +
           tgtName +
           "，并且严格遵循所有约束要求。\n\n【源文】\n" +
           clean +
@@ -194,7 +200,9 @@ function buildVisionTranslateMessages(imageDataUrl, target, model, baseUrl, glos
   if (isIndex) {
     const tgtName = normalizeChineseTargetName(target);
     promptText =
-      "请识别图片中的文本并将其翻译为" +
+      "请识别图片中的" +
+      sourceNameZh(source) +
+      "文本并将其翻译为" +
       tgtName +
       "。\n严格按以下两段标记依次输出，不要输出任何多余解释：\n\u3016\u8bd1\u6587\u3017对应的" +
       tgtName +
@@ -294,7 +302,9 @@ function buildImmersiveBatchMessages(items, target, model, baseUrl, glossaryHits
       {
         role: "user",
         content:
-          "请将以下带有\u3016P0\u3017段落标记的文本逐段翻译成" +
+          "请将以下带有\u3016P0\u3017段落标记的" +
+          sourceNameZh(source) +
+          "文本逐段翻译成" +
           tgtName +
           "，并且严格遵循所有约束要求。\n\n【源文】\n" +
           anchoredSource +
@@ -369,7 +379,9 @@ function parseAnchoredSegments(rawVisibleText, expectedCount) {
 function studySystemPrompt(target, source = "auto") {
   if (isSimplifiedChineseTarget(target)) {
     return (
-      "你是一位精通多语种词汇学与语法的语言私教。\n" +
+      "你是一位精通多语种词汇学与语法的语言私教。" +
+      (sourceNameZh(source) ? "输入的原文是" + sourceNameZh(source) + "。" : "") +
+      "\n" +
       "严格语言规则（必须遵守）：\n" +
       "1. 仅 \"term\"、\"surface\"、\"reading\"、\"example.source\" 以及 \"collocations\" 中的外语短语保留原外语。\n" +
       "2. 其余所有解释字段（\"grammarNote\"、\"pos\"、\"register\"、\"meaning\"、\"nuance\"、\"memoryAid\"、搭配括号内释义、\"example.target\"）必须 100% 使用现代标准简体中文！即使输入是日语汉字词（如「木漏れ日」「一期一会」）或韩语/法语，也严禁使用日文写释义，严禁夹杂繁体字。\n" +

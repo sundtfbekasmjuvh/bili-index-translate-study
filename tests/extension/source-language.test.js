@@ -124,10 +124,60 @@ test("提示词: 明确设置时非 Index 模型的翻译, 沉浸式, 识图, �
   assert.equal(bg.buildStudyMessages("x", "English", [], "de")[0].content, bg.studySystemPrompt("English", "de"));
 });
 
-test("提示词: Index 模型的固定模板和中文目标的学习卡片不带原文语言", () => {
-  const index = ["Hi", "中文", "Index-Translate-9B", ""];
-  assert.deepEqual(bg.buildTranslateMessages(...index, [], "ja"), bg.buildTranslateMessages(...index, [], "auto"));
-  assert.equal(bg.studySystemPrompt("中文", "ja"), bg.studySystemPrompt("中文"));
+test("提示词: Index 模型的中文模板和中文目标学习卡片, 明确时带中文名, 自动时与以前逐字一致", () => {
+  const M = "Index-Translate-9B";
+  const G = [{ source: "A", target: "B" }];
+  const first = (msgs) => msgs[0].content;
+  const vis = (src, gl) => bg.buildVisionTranslateMessages("data:x", "中文", M, "", gl || "", src)[0].content[0].text;
+
+  // 简单翻译
+  const simpleAuto = "请将以下文本翻译为中文，直接输出翻译结果，不要进行任何解释。\n\nHi";
+  assert.equal(first(bg.buildTranslateMessages("Hi", "中文", M, "")), simpleAuto);
+  assert.equal(first(bg.buildTranslateMessages("Hi", "中文", M, "", [], "auto")), simpleAuto);
+  assert.equal(
+    first(bg.buildTranslateMessages("Hi", "中文", M, "", [], "ja")),
+    "请将以下日语文本翻译为中文，直接输出翻译结果，不要进行任何解释。\n\nHi"
+  );
+  // 带术语的翻译
+  const gAuto = first(bg.buildTranslateMessages("Hi", "中文", M, "", G));
+  assert.equal(
+    gAuto,
+    "请将以下文本翻译成中文，并且严格遵循所有约束要求。\n\n【源文】\nHi\n\n【约束要求】\n1. 【硬性要求】专名/术语对照: A\u2192B\n\n只输出译文，不要有任何额外说明。"
+  );
+  assert.equal(first(bg.buildTranslateMessages("Hi", "中文", M, "", G, "auto")), gAuto);
+  assert.equal(first(bg.buildTranslateMessages("Hi", "中文", M, "", G, "ko")), gAuto.replace("以下文本", "以下韩语文本"));
+  // 沉浸式批量
+  const imAuto = first(bg.buildImmersiveBatchMessages(["a", "b"], "中文", M, "", []));
+  assert.match(imAuto, /^请将以下带有\u3016P0\u3017段落标记的文本逐段翻译成中文，并且严格遵循所有约束要求。\n\n【源文】\n/);
+  assert.equal(first(bg.buildImmersiveBatchMessages(["a", "b"], "中文", M, "", [], "auto")), imAuto);
+  assert.equal(
+    first(bg.buildImmersiveBatchMessages(["a", "b"], "中文", M, "", [], "fr")),
+    imAuto.replace("段落标记的文本", "段落标记的法语文本")
+  );
+  // 识图
+  const vAuto = vis("auto");
+  assert.match(vAuto, /^请识别图片中的文本并将其翻译为中文。\n严格按以下两段标记依次输出/);
+  assert.equal(vis("auto", "A=B"), vis(undefined, "A=B"));
+  assert.equal(vis("es"), vAuto.replace("图片中的文本", "图片中的西班牙语文本"));
+  // 列表外的值原样写
+  assert.equal(
+    first(bg.buildTranslateMessages("Hi", "中文", M, "", [], "Klingon")),
+    simpleAuto.replace("以下文本", "以下Klingon文本")
+  );
+
+  // 中文目标学习卡片
+  const stAuto = bg.studySystemPrompt("中文");
+  assert.equal(bg.studySystemPrompt("中文", "auto"), stAuto);
+  assert.equal(bg.studySystemPrompt("中文", ""), stAuto);
+  assert.ok(stAuto.startsWith("你是一位精通多语种词汇学与语法的语言私教。\n严格语言规则"));
+  assert.equal(
+    bg.studySystemPrompt("中文", "ja"),
+    stAuto.replace("语言私教。\n", "语言私教。输入的原文是日语。\n")
+  );
+  assert.ok(bg.studySystemPrompt("中文", "Klingon").includes("输入的原文是Klingon。\n"));
+  assert.equal(bg.buildStudyMessages("手紙", "中文", [], "ja")[0].content, bg.studySystemPrompt("中文", "ja"));
+  assert.equal(speech.promptNameZh("JA"), "日语");
+  assert.equal(speech.promptNameZh("Klingon"), "Klingon");
 });
 
 test("DeepLX: source_lang 自动时 auto, 明确时大写代码", () => {

@@ -10,6 +10,7 @@
   /**
    * ctx (what the immersive page needs from content.js, all read-only):
    *   tr(key, ...args)             the UI string for the current language
+   *   fromReader(event)            true for the reader's own click or key press (see content.js)
    *   drawOnNextFrame, cancelFrameJob, setOnlyText   the per-frame text drawing helpers
    *   nameFromTitle                the model name shown for a backend model title
    *   PANEL_ID, STUDY_PANEL_ID, SNIP_MASK_ID         ids of the page elements the translation must skip
@@ -19,7 +20,7 @@
    */
   function create(ctx) {
     const {
-      tr, drawOnNextFrame, cancelFrameJob, setOnlyText, nameFromTitle, PANEL_ID, STUDY_PANEL_ID, SNIP_MASK_ID, MAX_LEN
+      tr, fromReader, drawOnNextFrame, cancelFrameJob, setOnlyText, nameFromTitle, PANEL_ID, STUDY_PANEL_ID, SNIP_MASK_ID, MAX_LEN
     } = ctx;
 
     const IMM_BLOCK_SELECTOR = "p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, dd, td";
@@ -115,6 +116,7 @@
       immAnnotBtn.title = tr("imm.annotateTitle");
       immAnnotBtn.addEventListener("click", (e) => {
         e.stopPropagation();
+        if (!fromReader(e)) return;
         immAnnotate = !immAnnotate;
         if (immAnnotate) immViewMode = "bilingual"; // target-only would hide the source text
         syncImmModeUi();
@@ -128,6 +130,7 @@
       immModeBtn.title = tr("imm.modeTitle");
       immModeBtn.addEventListener("click", (e) => {
         e.stopPropagation();
+        if (!fromReader(e)) return;
         immViewMode = immViewMode === "bilingual" ? "target-only" : "bilingual";
         syncImmModeUi();
       });
@@ -138,6 +141,7 @@
       immModelBtn.title = tr("imm.modelTitle");
       immModelBtn.addEventListener("click", (e) => {
         e.stopPropagation();
+        if (!fromReader(e)) return;
         const curIs9B = /9b/i.test(immModelOverride || immResolvedModel);
         immModelOverride = curIs9B ? "Index-Translate-2B" : "Index-Translate-9B";
         immResolvedModel = immModelOverride;
@@ -156,6 +160,7 @@
       closeBtn.textContent = "\u00d7";
       closeBtn.addEventListener("click", (e) => {
         e.stopPropagation();
+        if (!fromReader(e)) return;
         stopImmersivePage();
       });
 
@@ -582,6 +587,7 @@
         tag.textContent = note.w + " · " + note.gloss;
         tag.addEventListener("click", (e) => {
           e.preventDefault();
+          if (!fromReader(e)) return;
           e.stopPropagation();
           if (immOpenNote && immOpenNote.tag === tag) closeImmNoteAction();
           else openImmNoteAction(tag, note);
@@ -594,13 +600,13 @@
     // The "known" button closes on Esc or on a click anywhere else. These listeners exist only while
     // it is open, so pages and frames where it never opens pay nothing for them.
     function onImmNoteOutsideClick(e) {
-      if (!immOpenNote) return;
+      if (!fromReader(e) || !immOpenNote) return;
       if (immOpenNote.tag.contains(e.target) || immOpenNote.known.contains(e.target)) return;
       closeImmNoteAction();
     }
 
     function onImmNoteKeydown(e) {
-      if (e.key !== "Escape" || !immOpenNote) return;
+      if (!fromReader(e) || e.key !== "Escape" || !immOpenNote) return;
       const { tag, known } = immOpenNote;
       const hadFocus = document.activeElement === known;
       closeImmNoteAction();
@@ -628,6 +634,7 @@
       known.setAttribute("aria-label", tr("imm.knownLabel", note.w));
       known.addEventListener("click", (e) => {
         e.preventDefault();
+        if (!fromReader(e)) return;
         e.stopPropagation();
         markImmKnown(note);
       });
@@ -688,6 +695,7 @@
         undo.textContent = tr("imm.undo");
         undo.addEventListener("click", (e) => {
           e.stopPropagation();
+          if (!fromReader(e)) return;
           undoImmKnown(entry);
         });
         parts.push(undo);
