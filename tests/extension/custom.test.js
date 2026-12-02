@@ -285,7 +285,7 @@ test("请求失败时返回 HTTP 状态和错误路径的文字, 只请求一次
   respond = () => {
     throw new TypeError("fetch failed");
   };
-  assert.deepEqual(await bg.streamTranslation(text, () => {}), { ok: false, status: 0, body: "fetch failed" });
+  assert.deepEqual(await bg.streamTranslation(text, () => {}), { ok: false, status: 0, body: "fetch failed", kind: "network" });
 
   reset();
   const recovered = await bg.streamTranslation(text, () => {});
@@ -359,7 +359,7 @@ test("streamImmersiveBatch: {text} 模板每段请求一次, 个别失败时保�
   calls.length = 0;
   respond = () => jsonResponse({ error: "Slowdown" }, 429);
   const failed = await bg.streamImmersiveBatch([unique("x"), unique("y")], "", () => assert.fail("no progress expected"));
-  assert.deepEqual(failed, { ok: false, status: 429, body: "Slowdown", via: "direct" });
+  assert.deepEqual(failed, { ok: false, status: 429, body: "Slowdown", via: "direct", retries: 2 });
   assert.equal(calls.length, 3);
 });
 

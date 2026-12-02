@@ -109,7 +109,7 @@ public sealed class OpenAiCompatibleTranslator
                         ct).ConfigureAwait(false);
                 }
                 return await _transport.PostJsonAsync(endpoint.ChatCompletionsUrl, apiKey, body, _timeout, ct).ConfigureAwait(false);
-            }, ct, () => !lineHandedOver, n => retries = n).ConfigureAwait(false);
+            }, ct, () => !lineHandedOver, n => retries = n, format == ApiFormat.Deeplx ? DeeplxProtocol.EffectiveStatus : null).ConfigureAwait(false);
             response = outcome.Response;
             retries = outcome.Retries;
         }
@@ -145,7 +145,7 @@ public sealed class OpenAiCompatibleTranslator
             {
                 ApiFormat.Deeplx => DeeplxErrorDetail(response),
                 ApiFormat.Custom => CustomApiProtocol.ReadErrorText(custom!, response.Body),
-                _ => ExtractErrorDetail(response),
+                _ => HttpErrorDetail.FromBody(response.Body),
             };
             throw new TranslationException(ErrorText.HttpFailure(response.StatusCode, detail, route) with { Retries = retries });
         }
@@ -159,7 +159,7 @@ public sealed class OpenAiCompatibleTranslator
             if (!parsed && serviceCode is { } code)
             {
                 // HTTP 200 carrying a non-200 "code": report it as the HTTP error it stands for.
-                throw new TranslationException(ErrorText.HttpFailure(code, parseError, route));
+                throw new TranslationException(ErrorText.HttpFailure(code, parseError, route) with { Retries = retries });
             }
         }
         else if (format == ApiFormat.Custom)
@@ -181,7 +181,7 @@ public sealed class OpenAiCompatibleTranslator
             var kind = parseError is not null && parseError.Contains("empty translation", StringComparison.OrdinalIgnoreCase)
                 ? TranslationErrorKind.EmptyResult
                 : TranslationErrorKind.InvalidResponse;
-            throw new TranslationException(ErrorText.FromEnglish(kind, parseError ?? ErrorText.En("Err_Unreadable"), route, response.StatusCode));
+            throw new TranslationException(ErrorText.FromEnglish(kind, parseError ?? ErrorText.En("Err_Unreadable"), route, response.StatusCode) with { Retries = retries });
         }
 
         var label = format switch
@@ -191,18 +191,6 @@ public sealed class OpenAiCompatibleTranslator
             _ => request.Model,
         };
         return new TranslationResult(translation, route, sw.Elapsed.TotalMilliseconds, label, hitCount);
-    }
-
-    private static string? ExtractErrorDetail(TransportResponse response)
-    {
-        if (string.IsNullOrWhiteSpace(response.Body)) return null;
-        var body = response.Body.TrimStart();
-        if (body.StartsWith('<')) return null; // never surface HTML
-        if (ChatCompletionParser.TryParse(body, out _, out var err) || err is null) return null;
-        // TryParse reports {"error":{"message":...}} as an error string; reuse it when it is informative.
-        if (err.StartsWith("Response", StringComparison.Ordinal) || err.StartsWith("Empty", StringComparison.Ordinal) || err.StartsWith("The endpoint", StringComparison.Ordinal))
-            return null;
-        return err;
     }
 
     /// <summary>The service's own message from a DeepLX error body ({"code":401,"message":"..."}), else nothing.</summary>

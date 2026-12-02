@@ -6,8 +6,13 @@
 const isNode = typeof module !== "undefined" && module.exports;
 const { TIMEOUT_MS, tr, MAX_IMAGE_BYTES, arrayBufferToBase64, DEFAULTS, stripSlashes, MAX_ERROR_BODY, MAX_LEN, getSettings, lruGet, volatileTranslateCache, isIndexModelOrHost, lruSet, resolveVisionModel, sha256Hex, volatileVisionCache, sourceSetting } = isNode ? require("./core.js") : root.BiliBg.core;
 const { attachIndexTemplateKwargs, stripThink, matchGlossaryHits, glossarySignature, buildTranslateMessages, buildVisionTranslateMessages, parseVisionDualOutput, parseGlossary, buildImmersiveBatchMessages, parseAnchoredSegments } = isNode ? require("./prompts.js") : root.BiliBg.prompts;
-const { postChat, retryRequest, openChatStream } = isNode ? require("./net.js") : root.BiliBg.net;
+const { postChat, retryRequest, openChatStream, errorResult } = isNode ? require("./net.js") : root.BiliBg.net;
 const { textEngine, engineTranslate, textOnlyUnsupported, engineImmersiveBatch } = isNode ? require("./engines.js") : root.BiliBg.engines;
+
+// Adds the number of automatic retries to a failure result; nothing is added when there were none.
+function withRetries(res, retries) {
+  return retries > 0 ? { ...res, retries: retries } : res;
+}
 
 async function readBodyCapped(res, maxBytes) {
   if (!res.body) return new Uint8Array(await res.arrayBuffer());
@@ -88,36 +93,46 @@ async function callChatCompletion(messages, s, temperature = 0.0, activeModel = 
   const via = relay ? "relay" : "direct";
   const signal = options && options.signal;
   const send = () => postChat(relay || base, s.key, body, signal);
-  const r =
-    options && options.retry
-      ? await retryRequest(send, { retryAfter: (x) => x.retryAfter, signal: signal })
-      : await send();
+  let retries = 0;
+  let r;
+  try {
+    r =
+      options && options.retry
+        ? await retryRequest(send, { retryAfter: (x) => x.retryAfter, signal: signal, onRetry: (n) => (retries = n) })
+        : await send();
+  } catch (err) {
+    // A network failure or timeout, or any failure after a retry, is reported as a result so the retry count and
+    // the kind reach the page; a cancel and other errors pass through as before.
+    const res = errorResult(err, retries, via);
+    if ((signal && signal.aborted) || (!res.kind && retries === 0)) throw err;
+    return res;
+  }
 
   if (!r.ok) {
-    return { ok: false, status: r.status, body: r.raw.slice(0, MAX_ERROR_BODY), via: via };
+    return withRetries({ ok: false, status: r.status, body: r.raw.slice(0, MAX_ERROR_BODY), via: via }, retries);
   }
 
   let data;
   try {
     data = JSON.parse(r.raw);
   } catch (_) {
-    return {
+    return withRetries({
       ok: false,
       status: r.status,
       body: tr("bg.notJson", r.raw.slice(0, MAX_ERROR_BODY)),
       via: via
-    };
+    }, retries);
   }
 
   const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
   const content = choice && choice.message ? choice.message.content : null;
   if (typeof content !== "string") {
-    return {
+    return withRetries({
       ok: false,
       status: r.status,
       body: tr("bg.noContent", r.raw.slice(0, MAX_ERROR_BODY)),
       via: via
-    };
+    }, retries);
   }
 
   const finishReason = choice && typeof choice.finish_reason === "string" ? choice.finish_reason : "";
@@ -218,6 +233,7 @@ async function runChatStream(s, base, body, externalSignal, handleResponse) {
   }
   touch();
 
+  let retries = 0;
   try {
     const relay = stripSlashes(s.proxy);
     const via = relay ? "relay" : "direct";
@@ -229,12 +245,13 @@ async function runChatStream(s, base, body, externalSignal, handleResponse) {
         } catch (_) {}
       },
       signal: controller.signal,
-      onWait: touch
+      onWait: touch,
+      onRetry: (n) => (retries = n)
     });
 
     if (!res.ok) {
       const errRaw = await res.text();
-      return { ok: false, status: res.status, body: errRaw.slice(0, MAX_ERROR_BODY), via: via };
+      return withRetries({ ok: false, status: res.status, body: errRaw.slice(0, MAX_ERROR_BODY), via: via }, retries);
     }
 
     return await handleResponse(res, via, touch);
@@ -242,8 +259,8 @@ async function runChatStream(s, base, body, externalSignal, handleResponse) {
     if (externalSignal && externalSignal.aborted) {
       return { ok: false, cancelled: true, status: 0, body: "Cancelled" };
     }
-    if (timedOut) return { ok: false, status: 0, body: tr("bg.timeout", TIMEOUT_MS / 1000) };
-    return { ok: false, status: 0, body: String((err && err.message) || err) };
+    if (timedOut) return errorResult({ message: tr("bg.timeout", TIMEOUT_MS / 1000), kind: "timeout" }, retries);
+    return errorResult(err, retries);
   } finally {
     clearTimeout(timer);
     if (externalSignal) externalSignal.removeEventListener("abort", onAbort);

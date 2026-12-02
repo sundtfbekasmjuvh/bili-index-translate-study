@@ -910,14 +910,25 @@
     placePanel(anchor);
   }
 
+  // The advice under an error, by what failed; the same rules as the desktop app's ErrorText.Hint. null: nothing to add.
+  function errorHintKey(res) {
+    const status = res.status;
+    if (status === 412) return res.via === "relay" ? "error.hint412Relay" : "error.hint412Direct";
+    if (status === 401 || status === 403) return "error.hintAuth";
+    if (status === 404) return "error.hintNotFound";
+    if (status === 429) return "error.hintRateLimit";
+    if (status >= 500 && status <= 599) return "error.hintServer";
+    if (res.kind === "timeout") return "error.hintTimeout";
+    if (res.kind === "network") return "error.hintNetwork";
+    return null;
+  }
+
   function formatError(res) {
     if (!res) return tr("error.noResponse");
     const head = res.status ? "HTTP " + res.status : tr("error.requestFailed");
-    let hint = "";
-    if (res.status === 412) {
-      hint = "\n" + tr(res.via === "relay" ? "error.hint412Relay" : "error.hint412Direct");
-    }
-    return head + (res.body ? "\n" + res.body : "") + hint;
+    const retried = res.retries > 0 ? "\n" + tr("error.retried", res.retries) : "";
+    const hintKey = errorHintKey(res);
+    return head + (res.body ? "\n" + res.body : "") + retried + (hintKey ? "\n" + tr(hintKey) : "");
   }
 
   // seq is the request the delta belongs to; a delta of a request that was replaced or closed

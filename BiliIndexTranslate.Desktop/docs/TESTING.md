@@ -314,6 +314,17 @@ After this branch: `dotnet build BiliIndexTranslate.sln -c Release -warnaserror`
 The existing real-timing test `SseTimeoutTests.PostSse_TheTimeoutIsAnIdleLimit_AReplyThatKeepsFlowingIsNotCutOff` failed
 on 2 of 6 local runs on a 2-core machine right after a build (it passed on rerun); it is unrelated to the retry code.
 
+### Retry of DeepLX `code` answers and the server's reason on study card and vision errors (unit tests)
+
+`RetryTests.cs`: a DeepLX node that is rate limited often answers HTTP 200 with `{"code":429}`. `HttpRetry.RunAsync` takes an
+optional status function (default: the HTTP status); the DeepLX path passes `DeeplxProtocol.EffectiveStatus`, which reads the
+`code` of an HTTP 200 body. A 200 + `code` 429 is retried and then succeeds (log `retry 1/2 after HTTP 429, waiting 500 ms`);
+if it never gets better the error is HTTP 429 with `Retries == 2`; 200 + `code` 400 is not retried. The DeepLX service-code
+error and the unreadable-answer error now carry `Retries` (the test that used to expect 0 for an unreadable answer after a
+retry now expects 1). `StudyCardService` and `VisionTranslationService` HTTP errors carry the server's own reason
+(`error.message`, read by the shared `HttpErrorDetail.FromBody`; HTML bodies are never shown).
+Unit test count on this branch: **756** (752 before; `RetryTests.cs` gained 5 tests and the one that expected "DeepLX code 429 is not retried" was replaced); no desktop UI test was added.
+
 ## UI tests (FlaUI)
 
 `tests/BiliIndexTranslate.App.UiTests` (xunit, FlaUI.UIA3) drives the real app on a real desktop. It runs in

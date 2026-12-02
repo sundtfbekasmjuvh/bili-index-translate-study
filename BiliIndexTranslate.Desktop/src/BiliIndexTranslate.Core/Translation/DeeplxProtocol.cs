@@ -47,6 +47,13 @@ public static class DeeplxProtocol
     /// carries the service's message, if it sent one. HTML or other non-JSON bodies are reported as
     /// invalid responses, never rendered as a translation.
     /// </summary>
+    /// <summary>
+    /// The status that counts for a retry: the HTTP status, except that HTTP 200 with a non-200 <c>code</c> in the body
+    /// (how many self-hosted nodes report a rate limit) stands for that code.
+    /// </summary>
+    public static int EffectiveStatus(TransportResponse response)
+        => response.StatusCode == 200 && !TryParse(response.Body, out _, out _, out var code) && code is { } c ? c : response.StatusCode;
+
     public static bool TryParse(string? body, out string translation, out string? error, out int? serviceCode)
     {
         translation = string.Empty;

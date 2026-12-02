@@ -174,7 +174,8 @@ test("DeepLX 格式下填写的中继作为完整地址使用, 只请求中继�
   assert.equal(calls[0].headers.Authorization, "Bearer tok/1");
 });
 
-test("DeepLX 请求失败时返回 HTTP 状态或业务 code, 只请求一次, 失败结果不进缓存", async () => {
+test("DeepLX 请求失败时返回 HTTP 状态或业务 code, 不可重试的只请求一次, 失败结果不进缓存", async (t) => {
+  fastRetry(t);
   reset();
   const text = unique("hello");
 
@@ -192,8 +193,10 @@ test("DeepLX 请求失败时返回 HTTP 状态或业务 code, 只请求一次, �
     ok: false,
     status: 429,
     body: "Too Many Requests",
-    via: "direct"
+    via: "direct",
+    retries: 2
   });
+  assert.equal(calls.length, 4);
 
   respond = () => new Response("<html>ok</html>", { status: 200, headers: { "content-type": "text/html" } });
   const html = await bg.translate(text);
@@ -204,13 +207,13 @@ test("DeepLX 请求失败时返回 HTTP 状态或业务 code, 只请求一次, �
   respond = () => {
     throw new TypeError("fetch failed");
   };
-  assert.deepEqual(await bg.streamTranslation(text, () => {}), { ok: false, status: 0, body: "fetch failed" });
+  assert.deepEqual(await bg.streamTranslation(text, () => {}), { ok: false, status: 0, body: "fetch failed", kind: "network" });
 
   respond = () => deeplxOk("你好");
   const recovered = await bg.streamTranslation(text, () => {});
   assert.equal(recovered.ok, true);
   assert.equal(recovered.cached, undefined);
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 7);
 });
 
 test("DeepLX 请求在调用方已中止时返回 cancelled, 不发请求", async () => {
@@ -266,7 +269,7 @@ test("streamImmersiveBatch: 合并请求失败时不再逐段重发; 没有任�
   reset();
   respond = () => new Response("upstream down", { status: 502 });
   const failed = await bg.streamImmersiveBatch([unique("x"), unique("y")], "", () => assert.fail("no progress expected"));
-  assert.deepEqual(failed, { ok: false, status: 502, body: "upstream down", via: "direct" });
+  assert.deepEqual(failed, { ok: false, status: 502, body: "upstream down", via: "direct", retries: 2 });
   assert.equal(calls.length, 3);
 
   reset();

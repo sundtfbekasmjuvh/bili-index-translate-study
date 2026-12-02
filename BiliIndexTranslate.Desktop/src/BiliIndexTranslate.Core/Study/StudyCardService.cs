@@ -139,14 +139,14 @@ public sealed class StudyCardService
 
         if (response.StatusCode is < 200 or >= 300)
         {
-            throw new TranslationException(ErrorText.HttpFailure(response.StatusCode, null, route) with { Retries = retries });
+            throw new TranslationException(ErrorText.HttpFailure(response.StatusCode, HttpErrorDetail.FromBody(response.Body), route) with { Retries = retries });
         }
 
         if (canStream && string.Equals(response.ContentType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
         {
             var finalDeck = StudyCardParser.ParseContent(streamedContent.ToString(), effectiveReq.Text, effectiveReq.SourceLanguage);
             if (finalDeck is null)
-                throw new TranslationException(ErrorText.Create(TranslationErrorKind.EmptyResult, "Err_EmptyStudyCard", route, response.StatusCode));
+                throw new TranslationException(ErrorText.Create(TranslationErrorKind.EmptyResult, "Err_EmptyStudyCard", route, response.StatusCode) with { Retries = retries });
             var sseRes = new StudyDeckResult(finalDeck, route, sw.Elapsed.TotalMilliseconds, effectiveModel);
             PutCached(cacheKey, sseRes);
             return sseRes;
@@ -157,7 +157,7 @@ public sealed class StudyCardService
             var kind = parseError is not null && parseError.Contains("empty", StringComparison.OrdinalIgnoreCase)
                 ? TranslationErrorKind.EmptyResult
                 : TranslationErrorKind.InvalidResponse;
-            throw new TranslationException(ErrorText.FromEnglish(kind, parseError ?? ErrorText.En("Err_Unreadable"), route, response.StatusCode));
+            throw new TranslationException(ErrorText.FromEnglish(kind, parseError ?? ErrorText.En("Err_Unreadable"), route, response.StatusCode) with { Retries = retries });
         }
 
         var result = new StudyDeckResult(deck, route, sw.Elapsed.TotalMilliseconds, effectiveModel);

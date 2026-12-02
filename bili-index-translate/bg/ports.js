@@ -90,7 +90,9 @@ async function translate(text) {
     buildTranslateMessages(text, s.target, activeModel, base, hits, s.source),
     s,
     isIndex ? 0.0 : 0.2,
-    activeModel
+    activeModel,
+    undefined,
+    { retry: true }
   );
   if (!res.ok) return res;
   const out = { text: res.content, model: res.model, via: res.via, glossaryHits: hits.length };
@@ -113,7 +115,7 @@ async function generateStudyCard(text, modelOverride) {
   const hit = lruGet(volatileStudyCache, cacheKey);
   if (hit) return { ok: true, ...hit, cached: true };
 
-  const res = await callChatCompletion(buildStudyMessages(text, s.target, hits, s.source), s, 0.2, activeModel, 1100);
+  const res = await callChatCompletion(buildStudyMessages(text, s.target, hits, s.source), s, 0.2, activeModel, 1100, { retry: true });
   if (!res.ok) return res;
 
   const deck = parseStudyCardJson(res.content, text, s.source);

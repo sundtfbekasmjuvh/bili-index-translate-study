@@ -158,7 +158,7 @@ test("连续 3 次 503: fetch 正好 3 次, 返回 503", async (t) => {
   reset();
   respond = () => failure(503);
   const res = await bg.streamTranslation(unique("hello"), () => {});
-  assert.deepEqual(res, { ok: false, status: 503, body: "busy 503", via: "direct" });
+  assert.deepEqual(res, { ok: false, status: 503, body: "busy 503", via: "direct", retries: 2 });
   assert.equal(calls.length, 3);
 });
 
@@ -205,7 +205,7 @@ test("网络异常不重试", async (t) => {
     throw new TypeError("fetch failed");
   };
   const res = await bg.streamTranslation(unique("hello"), () => {});
-  assert.deepEqual(res, { ok: false, status: 0, body: "fetch failed" });
+  assert.deepEqual(res, { ok: false, status: 0, body: "fetch failed", kind: "network" });
   assert.equal(calls.length, 1);
 });
 
@@ -235,14 +235,15 @@ test("自定义接口: 503 之后 200, 同一请求原样重发", async (t) => {
   assert.deepEqual(calls[0], calls[1]);
 });
 
-test("非流式的设置页测试路径遇到 429: fetch 一次, 不重试", async (t) => {
+test("非流式的设置页测试路径遇到 429: 和流式一样重试两次, 结果带 retries", async (t) => {
   fastRetry(t);
   reset();
   respond = () => failure(429);
   const res = await bg.translate(unique("hello"));
   assert.equal(res.ok, false);
   assert.equal(res.status, 429);
-  assert.equal(calls.length, 1);
+  assert.equal(res.retries, 2);
+  assert.equal(calls.length, 3);
 });
 
 test("逐条降级: 某一条持续 429 时循环停止, fetch 总次数有上界", async (t) => {
@@ -280,4 +281,113 @@ test("逐条降级: 某一条持续 500 时重试用尽后继续发后面的条�
   assert.equal(res.ok, true);
   assert.deepEqual(Object.keys(res.segments), ["1", "2"]);
   assert.deepEqual(calls.map((x) => x.body.text), [a, a, a, b, c]);
+});
+
+// ---- 非流式路径 (设置页"保存并测试", 学习卡片), DeepLX 的 HTTP 200 + code, 以及失败结果里的 retries ----
+
+const chatOk = (content) => jsonResponse({ choices: [{ message: { content } }] });
+const studyJson = JSON.stringify({ mode: "word", sourceLang: "en-US", grammarNote: "", cards: [{ term: "ephemeral", meaning: "短暂的" }] });
+
+test("translate(): 503 之后 200, 结果成功, fetch 两次", async (t) => {
+  fastRetry(t);
+  reset({ base: "https://index-translate.bilibili.com/v1", key: "k", model: "Index-Translate-9B" });
+  respond = (init, n) => (n === 1 ? failure(503) : chatOk("你好"));
+  const res = await bg.translate(unique("hello"));
+  assert.equal(res.ok, true);
+  assert.equal(res.text, "你好");
+  assert.equal(calls.length, 2);
+});
+
+test("generateStudyCard(): 503 之后 200, 结果成功, fetch 两次", async (t) => {
+  fastRetry(t);
+  reset({ base: "https://index-translate.bilibili.com/v1", key: "k", model: "Index-Translate-9B" });
+  respond = (init, n) => (n === 1 ? failure(503) : chatOk(studyJson));
+  const res = await bg.generateStudyCard(unique("ephemeral"));
+  assert.equal(res.ok, true);
+  assert.equal(res.deck.cards[0].term, "ephemeral");
+  assert.equal(calls.length, 2);
+});
+
+test("非流式失败结果带 retries; 没重试过的不带这个字段", async (t) => {
+  fastRetry(t);
+  reset({ base: "https://index-translate.bilibili.com/v1", key: "k", model: "Index-Translate-9B" });
+  respond = () => failure(503);
+  const res = await bg.translate(unique("hello"));
+  assert.equal(res.ok, false);
+  assert.equal(res.status, 503);
+  assert.equal(res.retries, 2);
+  assert.equal(calls.length, 3);
+
+  reset({ base: "https://index-translate.bilibili.com/v1", key: "k", model: "Index-Translate-9B" });
+  respond = () => failure(401);
+  const auth = await bg.translate(unique("hello"));
+  assert.equal(auth.status, 401);
+  assert.equal("retries" in auth, false);
+  assert.equal(calls.length, 1);
+});
+
+test("重试之后网络失败: 结果带 retries 和 kind: network", async (t) => {
+  fastRetry(t);
+  reset({ base: "https://index-translate.bilibili.com/v1", key: "k", model: "Index-Translate-9B" });
+  respond = (init, n) => {
+    if (n === 1) return failure(503);
+    throw new TypeError("fetch failed");
+  };
+  const res = await bg.translate(unique("hello"));
+  assert.deepEqual(res, { ok: false, status: 0, body: "fetch failed", via: "direct", kind: "network", retries: 1 });
+});
+
+test("DeepLX: HTTP 200 + code 429 之后成功, fetch 两次", async (t) => {
+  fastRetry(t);
+  reset({ apiType: "deeplx", base: "https://deeplx.example.test/translate", target: "中文" });
+  respond = (init, n) => (n === 1 ? jsonResponse({ code: 429, message: "Too many requests" }) : jsonResponse({ code: 200, data: "你好" }));
+  const res = await bg.streamTranslation(unique("hello"), () => {});
+  assert.equal(res.ok, true);
+  assert.equal(res.text, "你好");
+  assert.equal(calls.length, 2);
+});
+
+test("DeepLX: HTTP 200 + code 429 一直不好, 重试两次后失败, 结果带 retries", async (t) => {
+  fastRetry(t);
+  reset({ apiType: "deeplx", base: "https://deeplx.example.test/translate", target: "中文" });
+  respond = () => jsonResponse({ code: 429, message: "Too many requests" });
+  const res = await bg.streamTranslation(unique("hello"), () => {});
+  assert.equal(res.ok, false);
+  assert.equal(res.status, 429);
+  assert.equal(res.retries, 2);
+  assert.equal(calls.length, 3);
+});
+
+test("DeepLX: HTTP 200 + code 503 重试; code 400 和 401 不重试", async (t) => {
+  fastRetry(t);
+  reset({ apiType: "deeplx", base: "https://deeplx.example.test/translate", target: "中文" });
+  respond = (init, n) => (n === 1 ? jsonResponse({ code: 503 }) : jsonResponse({ code: 200, data: "你好" }));
+  assert.equal((await bg.streamTranslation(unique("hello"), () => {})).ok, true);
+  assert.equal(calls.length, 2);
+
+  for (const code of [400, 401]) {
+    reset({ apiType: "deeplx", base: "https://deeplx.example.test/translate", target: "中文" });
+    respond = () => jsonResponse({ code: code, message: "no" });
+    const res = await bg.streamTranslation(unique("hello"), () => {});
+    assert.equal(res.ok, false);
+    assert.equal(res.status, code);
+    assert.equal("retries" in res, false);
+    assert.equal(calls.length, 1);
+  }
+});
+
+test("自定义接口: 重试之后仍失败, 结果带 retries", async (t) => {
+  fastRetry(t);
+  reset({
+    apiType: "custom",
+    base: "https://custom.example.test/api",
+    customMethod: "POST",
+    customBody: '{"q": "{text}"}',
+    customResultPath: "out"
+  });
+  respond = () => jsonResponse({ error: "x" }, 503);
+  const res = await bg.streamTranslation(unique("hello"), () => {});
+  assert.equal(res.ok, false);
+  assert.equal(res.status, 503);
+  assert.equal(res.retries, 2);
 });
