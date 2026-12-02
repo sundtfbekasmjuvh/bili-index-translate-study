@@ -188,6 +188,13 @@
     return hit ? hit.en : v;
   }
 
+  /** How Chinese prompts name the source language: the Chinese name of a listed code, otherwise the value as it is. */
+  function promptNameZh(value) {
+    const v = String(value == null ? "" : value).trim();
+    const hit = SOURCE_LANGUAGES.find((l) => l.code === v.toLowerCase());
+    return hit ? hit.zh : v;
+  }
+
   /** The tag to read with for an explicit setting, or null for "auto" and for a value with no known voice language. */
   function speechTag(value) {
     if (isAutoSource(value)) return null;
@@ -213,7 +220,7 @@
 
   const api = {
     FALLBACK, AUTO, SOURCE_LANGUAGES, primary, pickVoice, waitForVoices, detectLanguage, guessLanguage, languageName,
-    isAutoSource, findSourceLanguage, sourceLabel, promptName, speechTag
+    isAutoSource, findSourceLanguage, sourceLabel, promptName, promptNameZh, speechTag
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BiliSpeech = api;
