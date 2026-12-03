@@ -114,6 +114,19 @@
     button.speak { padding: 4px 7px; line-height: 1; flex: none; }
     button.speak svg { width: 15px; height: 15px; display: block; }
     #detailEmpty { color: var(--muted); font-size: 13px; margin: 4px 0; }
+    .panel { margin: 0 0 14px; padding: 10px 13px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); font-size: 13px; }
+    .panel p { margin: 0 0 6px; overflow-wrap: anywhere; }
+    .panel .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .panel.err { background: var(--err-bg); color: var(--err-ink); border-color: transparent; }
+    .panel[hidden] { display: none; }
+    #importTitle { font-weight: 600; }
+    #importHint { color: var(--muted); }
+    .copies { margin-top: 18px; }
+    .copies h2 { font-size: 15px; margin: 0 0 4px; }
+    .copies p.lead { margin: 0 0 8px; }
+    #copyList { list-style: none; margin: 0; padding: 0; }
+    #copyList li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 13px; overflow-wrap: anywhere; }
+    #copyList li:first-child { border-top: 0; }
     #status { margin-top: 14px; min-height: 1.4em; font-size: 13px; overflow-wrap: anywhere; }
     #status.ok { color: var(--ok-ink); }
     #status.err { color: var(--err-ink); }
@@ -125,6 +138,13 @@
     <p class="lead" data-t="vocab.lead">Sentences and words you starred. They stay in this browser only: they are not synced or uploaded.</p>
 
     <div id="banner" class="banner" role="status"></div>
+    <div id="upgradePanel" class="panel err" hidden role="alert">
+      <p id="upgradeText"></p>
+      <div class="row">
+        <button type="button" id="upgradeBackup" class="primary" data-t="vocab.backupExport">Export backup</button>
+        <button type="button" id="upgradeSkip" class="danger" data-t="vocab.upgradeSkip">Upgrade without keeping a copy</button>
+      </div>
+    </div>
     <p class="recover"><button type="button" id="reset" class="danger" hidden data-t="vocab.reset">Back up the data and start over</button></p>
 
     <div class="toolbar">
@@ -134,8 +154,21 @@
       </div>
       <div class="actions">
         <button type="button" id="export" class="primary" disabled>Export to Anki</button>
+        <button type="button" id="backupExport" disabled data-t="vocab.backupExport">Export backup</button>
+        <button type="button" id="backupImport" disabled data-t="vocab.backupImport">Import backup</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
         <button type="button" id="delete" disabled data-t="vocab.delete">Delete selected</button>
         <button type="button" id="clear" class="danger" disabled data-t="vocab.clear">Clear all</button>
+      </div>
+    </div>
+
+    <div id="importPreview" class="panel" hidden>
+      <p id="importTitle"></p>
+      <p id="importCounts"></p>
+      <p id="importHint"></p>
+      <div class="row">
+        <button type="button" id="importConfirm" class="primary" data-t="vocab.importConfirm">Import</button>
+        <button type="button" id="importCancel" data-t="vocab.importCancel">Cancel</button>
       </div>
     </div>
 
@@ -155,6 +188,12 @@
     </div>
 
     <div id="status" role="status" aria-live="polite"></div>
+
+    <section id="copies" class="copies" hidden aria-labelledby="copiesHeading">
+      <h2 id="copiesHeading" data-t="vocab.copiesTitle">Copies of old data</h2>
+      <p class="lead" data-t="vocab.copiesLead">Copies the extension kept before it changed the vocabulary book.</p>
+      <ul id="copyList"></ul>
+    </section>
   </div>
   <script src="i18n.js"></script>
   <script src="speech.js"></script>

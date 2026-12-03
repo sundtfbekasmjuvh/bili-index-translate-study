@@ -40,7 +40,7 @@ internal sealed class VocabularyRow
 }
 
 /// <summary>
-/// The vocabulary book: search, delete, clear and export to Anki. Follows the store, so a star clicked on a card shows up
+/// The vocabulary book: search, delete, clear, export to Anki and the backup file (export, import after a preview). Follows the store, so a star clicked on a card shows up
 /// here at once. Opened from the tray menu or with <c>--vocabulary</c>.
 /// </summary>
 public partial class VocabularyWindow : Window
@@ -50,6 +50,7 @@ public partial class VocabularyWindow : Window
     private readonly DiagnosticsLog? _log;
     private readonly ObservableCollection<VocabularyRow> _rows = [];
     private bool _exporting;
+    private bool _importing;
     private bool _refreshing;
 
     internal VocabularyWindow(VocabularyStore store, SpeechPlayer speech, DiagnosticsLog? log = null)
@@ -123,6 +124,9 @@ public partial class VocabularyWindow : Window
         DeleteButton.IsEnabled = !readOnly && EntryList.SelectedItems.Count > 0;
         ClearButton.IsEnabled = !readOnly && _store.Count > 0;
         ExportButton.IsEnabled = !_exporting && _store.Count > 0 && (string.IsNullOrWhiteSpace(SearchBox.Text) || _rows.Count > 0);
+        // A backup is the whole book as version 2: a book from a newer version is not backed up here (that would drop what the newer version added).
+        ExportBackupButton.IsEnabled = !_exporting && _store.Count > 0 && !readOnly;
+        ImportBackupButton.IsEnabled = !_exporting && !_importing && !readOnly;
     }
 
     // ---- details ------------------------------------------------------------------------------
@@ -299,6 +303,130 @@ public partial class VocabularyWindow : Window
         finally
         {
             _exporting = false;
+            UpdateButtons();
+        }
+    }
+    // ---- backup -------------------------------------------------------------------------------
+
+    private async void OnExportBackup(object sender, RoutedEventArgs e)
+    {
+        if (_exporting || _store.IsReadOnly) return;
+        try
+        {
+            // The whole book (not the filtered list), newest first, taken here on the UI thread.
+            var entries = _store.Entries;
+            if (entries.Count == 0) return;
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = Loc.T("Vocab_BackupExportTitle"),
+                Filter = Loc.T("Vocab_BackupFilter"),
+                DefaultExt = ".json",
+                AddExtension = true,
+                OverwritePrompt = true,
+                FileName = "bili-index-translate-vocabulary-" + DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".json",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            _exporting = true;
+            UpdateButtons();
+            var target = dialog.FileName;
+            var by = "desktop " + (typeof(VocabularyWindow).Assembly.GetName().Version?.ToString(3) ?? "?");
+            await Task.Run(() => VocabularyBackup.WriteFile(target, entries, by, DateTimeOffset.UtcNow));
+            _log?.Info("vocab", $"exported a backup of {entries.Count} entries");
+            StatusText.Text = Loc.T("Vocab_BackupExportSaved", entries.Count, Path.GetFileName(target));
+        }
+        catch (Exception ex)
+        {
+            _log?.Warn("vocab", $"backup export failed ({ex.GetType().Name})");
+            StatusText.Text = Loc.T("Vocab_ExportFailed", ex.Message);
+        }
+        finally
+        {
+            _exporting = false;
+            UpdateButtons();
+        }
+    }
+
+    private async void OnImportBackup(object sender, RoutedEventArgs e)
+    {
+        if (_importing || _exporting || _store.IsReadOnly) return;
+        try
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = Loc.T("Vocab_BackupImportTitle"),
+                Filter = Loc.T("Vocab_BackupFilter"),
+                CheckFileExists = true,
+                Multiselect = false,
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            _importing = true;
+            UpdateButtons();
+            StatusText.Text = string.Empty;
+            var path = dialog.FileName;
+            VocabularyBackupReadResult read;
+            try
+            {
+                read = await Task.Run(() => VocabularyBackup.ReadFile(path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                _log?.Warn("vocab", $"backup file could not be read ({ex.GetType().Name})");
+                StatusText.Text = Loc.T("Vocab_ImportReadFailed", ex.Message);
+                return;
+            }
+            if (read.Content is not { } backup)
+            {
+                StatusText.Text = read.Failure switch
+                {
+                    VocabularyBackupFailure.TooNew => Loc.T("Vocab_ImportTooNew"),
+                    VocabularyBackupFailure.TooBig => Loc.T("Vocab_ImportTooBig", VocabularyBackup.MaxFileBytes / (1024 * 1024)),
+                    _ => Loc.T("Vocab_ImportNotBackup"),
+                };
+                return;
+            }
+
+            // The preview: what an import would do now. Nothing is written until the user says yes.
+            if (_store.PreviewImport(backup) is not { } plan)
+            {
+                StatusText.Text = Loc.T("Vocab_ReadOnlyFlash");
+                return;
+            }
+            var c = plan.Counts;
+            var name = Path.GetFileName(path);
+            if (!plan.Changed)
+            {
+                MessageBox.Show(this, Loc.T("Vocab_ImportNothing", name, c.Same + c.Duplicate, c.Kept, c.OverCapacity, c.Invalid),
+                    Loc.T("Vocab_BackupImportTitle"), MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var answer = MessageBox.Show(this, Loc.T("Vocab_ImportPreview", name, c.New, c.Same + c.Duplicate, c.Kept, c.OverCapacity, c.Invalid),
+                Loc.T("Vocab_BackupImportTitle"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes) return;
+
+            // The store plans again under its lock: the book may have changed while the dialog was open.
+            var outcome = _store.Import(backup);
+            switch (outcome.Result)
+            {
+                case VocabularyImportResult.Imported:
+                case VocabularyImportResult.Unchanged:
+                    var done = outcome.Plan!.Counts;
+                    StatusText.Text = Loc.T("Vocab_ImportDone", done.New, done.Same + done.Duplicate, done.Kept, done.OverCapacity, done.Invalid);
+                    break;
+                case VocabularyImportResult.ReadOnly:
+                    StatusText.Text = Loc.T("Vocab_ReadOnlyFlash");
+                    break;
+                default:
+                    StatusText.Text = Loc.T("Vocab_SaveFailed");
+                    break;
+            }
+        }
+        finally
+        {
+            _importing = false;
             UpdateButtons();
         }
     }

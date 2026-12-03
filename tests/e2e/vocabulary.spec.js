@@ -485,6 +485,67 @@ test.describe("生词本页面", () => {
     await vocab.close();
   });
 
+  test("备份: 导出备份 -> 清空 -> 导入 -> 条目恢复且 id 不变 -> 再导入一次条目数不变; 预览先于写入, 旧数据副本可列出", async ({ context, extensionId, serviceWorker }) => {
+    await seed(serviceWorker, SEED);
+    const vocab = await openVocabulary(context, extensionId);
+    const seedIds = SEED.entries.map((e) => e.id).sort();
+
+    const [download] = await Promise.all([vocab.waitForEvent("download"), vocab.locator("#backupExport").click()]);
+    expect(download.suggestedFilename()).toMatch(/^bili-index-translate-vocabulary-\d{8}\.json$/);
+    const bytes = fs.readFileSync(await download.path());
+    expect([...bytes.subarray(0, 3)]).not.toEqual([0xef, 0xbb, 0xbf]);
+    const backup = JSON.parse(bytes.toString("utf8"));
+    expect(backup.format).toBe("bili-index-translate/vocabulary-backup");
+    expect(backup.formatVersion).toBe(1);
+    expect(backup.schemaVersion).toBe(2);
+    expect(backup.entries.map((e) => e.id).sort()).toEqual(seedIds);
+    await expect(vocab.locator("#status")).toContainText("已导出 3 条的备份");
+    expect(await readVocabulary(serviceWorker)).toEqual(SEED); // 导出不写任何东西 (书还是第 1 版)
+
+    // 清空 (确认后) -> 书是空的; 第一次写第 1 版书时留下了旧数据副本, 页面把它列出来
+    vocab.once("dialog", (d) => d.accept());
+    await vocab.locator("#clear").click();
+    await expect(vocab.locator("#list li")).toHaveCount(0);
+    expect(await entriesOf(serviceWorker)).toEqual([]);
+    await expect(vocab.locator("#copies")).toBeVisible();
+    await expect(vocab.locator("#copyList li")).toHaveCount(1);
+    await expect(vocab.locator("#copyList li")).toContainText("3 条");
+    await expect(vocab.locator("#copyList li button")).toHaveText("导出为备份文件");
+
+    // 导入: 选文件先预览 (这时什么都没写), 点 "导入" 才写
+    await vocab.locator("#importFile").setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: bytes });
+    await expect(vocab.locator("#importPreview")).toBeVisible();
+    await expect(vocab.locator("#importCounts")).toHaveText("新增 3 · 已存在 0 · 保留现有 0 · 超出上限 0 · 无法读取 0");
+    expect(await entriesOf(serviceWorker)).toEqual([]);
+    await vocab.locator("#importConfirm").click();
+    await expect(vocab.locator("#list li")).toHaveCount(3);
+    await expect(vocab.locator("#status")).toContainText("导入完成。新增 3");
+    await expect(vocab.locator("#importPreview")).toBeHidden();
+    const restored = await entriesOf(serviceWorker);
+    expect(restored.map((e) => e.id).sort()).toEqual(seedIds); // id 不变 (Anki GUID 也不变)
+    expect(restored.find((e) => e.id === "seed-runup")).toMatchObject({ meaning: "to accumulate (a bill)", collocations: ["run up a bill", "run up against"] });
+
+    // 再导入一次: 预览说没有新内容, "导入" 不可用, 条目数不变, 什么都不写
+    await vocab.locator("#importFile").setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: bytes });
+    await expect(vocab.locator("#importCounts")).toContainText("新增 0 · 已存在 3");
+    await expect(vocab.locator("#importConfirm")).toBeDisabled();
+    expect(await readVocabulary(serviceWorker)).toEqual({ schemaVersion: 2, entries: restored });
+    await vocab.locator("#importCancel").click();
+    await expect(vocab.locator("#importPreview")).toBeHidden();
+    expect(await entriesOf(serviceWorker)).toHaveLength(3);
+
+    // 不是备份的文件: 提示, 不预览
+    await vocab.locator("#importFile").setInputFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from('{"hello":1}') });
+    await expect(vocab.locator("#status")).toContainText("不是 Bili Index Translate 的生词本备份");
+    await expect(vocab.locator("#importPreview")).toBeHidden();
+
+    // 旧数据副本导出为备份文件, 里面是清空前的三条
+    const [copy] = await Promise.all([vocab.waitForEvent("download"), vocab.locator("#copyList li button").click()]);
+    expect(copy.suggestedFilename()).toMatch(/^bili-index-translate-vocabulary-copy-\d{8}\.json$/);
+    expect(JSON.parse(fs.readFileSync(await copy.path(), "utf8")).entries.map((e) => e.id).sort()).toEqual(seedIds);
+    await vocab.close();
+  });
+
   test("控件有标签, 状态提示是 role=status, 键盘可以操作列表", async ({ context, extensionId, serviceWorker }) => {
     await seed(serviceWorker, SEED);
     const vocab = await openVocabulary(context, extensionId);

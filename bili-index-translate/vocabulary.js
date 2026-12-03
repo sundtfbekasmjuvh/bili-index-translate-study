@@ -1,6 +1,8 @@
-// vocabulary.js - the vocabulary book page: list, search, details, reading aloud, delete, clear and the Anki export.
-// The page reads chrome.storage.local itself and follows storage.onChanged; every change (delete, clear) is a
-// message to the background worker, the only writer. The rules (search, details, Anki text, stored format) are vocab.js.
+// vocabulary.js - the vocabulary book page: list, search, details, reading aloud, delete, clear, the Anki export,
+// the backup file (export, import with a preview) and the copies of old data kept by the background worker.
+// The page reads chrome.storage.local itself and follows storage.onChanged; every change (delete, clear, import) is a
+// message to the background worker, the only writer. The rules (search, details, Anki text, stored format, backup
+// format and import plan) are vocab.js.
 "use strict";
 
 const V = BiliVocab;
@@ -27,7 +29,11 @@ const state = {
   query: "",
   selected: new Set(),
   currentId: null,
-  busy: false
+  busy: false,
+  schemaVersion: 0, // of the stored book (1 until the background writes it as version 2)
+  noRoom: false, // a write failed with noRoomForUpgrade: show how to continue
+  preview: null, // a backup file read and waiting for "Import": { name, backup, counts, changed }
+  copies: [] // the vocabularyBackup-* values in storage: { key, time, status, count }
 };
 
 // ---- messages to the reader --------------------------------------------------------------------
@@ -50,6 +56,8 @@ function reasonText(res) {
   if (reason === "readOnly") return tr("vocab.readOnly");
   if (reason === "unreadable") return tr("vocab.unreadable");
   if (reason === "noRoomForUpgrade") return tr("vocab.noRoomForUpgrade");
+  if (reason === "tooNew") return tr("vocab.importTooNew");
+  if (reason === "invalid") return tr("vocab.importNotBackup");
   if (reason === "full") return tr("vocab.full", res.count);
   return tr("vocab.saveFailed");
 }
@@ -59,6 +67,8 @@ function reasonText(res) {
 function applyRaw(raw) {
   const parsed = V.parseStore(raw);
   state.status = parsed.status;
+  state.schemaVersion = parsed.schemaVersion;
+  if (parsed.status === "ok" && parsed.schemaVersion >= V.SCHEMA_VERSION) state.noRoom = false; // upgraded (by any tab)
   state.entries = parsed.entries;
   state.loadFailed = false;
   const ids = new Set(state.entries.map((e) => e.id));
@@ -340,7 +350,109 @@ function render() {
   const empty = $("empty");
   empty.textContent = total === 0 ? (state.loadFailed || state.status === "unreadable" ? "" : tr("vocab.empty")) : visible.length === 0 ? tr("vocab.noMatch") : "";
   renderDetail(state.entries.find((e) => e.id === state.currentId) || null);
+  renderUpgradePanel();
+  renderPreview();
+  renderCopies();
   updateActions(visible);
+}
+
+// ---- backup: upgrade notice, import preview, copies of old data ----------------------------------
+
+// A version 1 book that could not be upgraded because there is no room to keep a copy of it: say what to do.
+function renderUpgradePanel() {
+  const show = state.noRoom && state.status === "ok" && !state.loadFailed;
+  $("upgradePanel").hidden = !show;
+  $("upgradeText").textContent = show ? tr("vocab.noRoomPanel") : "";
+}
+
+function countsText(key, c) {
+  return tr(key, c.new, c.same + c.duplicate, c.kept, c.overCapacity, c.invalid);
+}
+
+function renderPreview() {
+  const p = state.preview;
+  $("importPreview").hidden = !p;
+  if (!p) {
+    $("importTitle").textContent = "";
+    $("importCounts").textContent = "";
+    $("importHint").textContent = "";
+    return;
+  }
+  $("importTitle").textContent = tr("vocab.importPreviewTitle", p.name);
+  $("importCounts").textContent = countsText("vocab.importCounts", p.counts) + (p.changed ? "" : " — " + tr("vocab.importNothing"));
+  $("importHint").textContent = tr("vocab.importHint");
+}
+
+const COPY_TIME = /\d{4}-\d{2}-\d{2}T[\d:.]+Z/;
+
+// The time a copy was made, from its key (vocabularyBackup-v1-<ISO time>[-n] or vocabularyBackup-<ISO time>[-n]).
+function copyTime(key) {
+  const m = COPY_TIME.exec(key);
+  if (!m) return "";
+  try {
+    return new Date(m[0]).toLocaleString(uiLang);
+  } catch (_) {
+    return m[0];
+  }
+}
+
+function copyLabel(copy) {
+  const time = copy.time || tr("vocab.copyTimeUnknown");
+  if (copy.status === "ok") return tr("vocab.copyLine", time, copy.count);
+  return tr(copy.status === "readOnly" ? "vocab.copyNewer" : "vocab.copyUnreadable", time);
+}
+
+function renderCopies() {
+  const list = $("copyList");
+  list.textContent = "";
+  $("copies").hidden = state.copies.length === 0;
+  for (const copy of state.copies) {
+    const li = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = copyLabel(copy);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "copyExport";
+    btn.dataset.key = copy.key;
+    btn.disabled = state.busy;
+    btn.textContent = tr("vocab.copyExport");
+    btn.setAttribute("aria-label", tr("vocab.copyExportLabel", copyLabel(copy)));
+    li.appendChild(label);
+    li.appendChild(btn);
+    list.appendChild(li);
+  }
+}
+
+// What the copy is: unreadable when the stored value is not a vocabulary book value (parseStore says so, and a missing or null value is no book).
+function parseCopy(value) {
+  return value === undefined || value === null ? { status: "unreadable", entries: [] } : V.parseStore(value);
+}
+
+// Lists the vocabularyBackup-* values (read-only: nothing here deletes or changes them). Newest first.
+async function loadCopies() {
+  try {
+    const area = chrome.storage.local;
+    let all;
+    if (typeof area.getKeys === "function") {
+      const keys = (await area.getKeys()).filter((k) => k.startsWith(V.BACKUP_PREFIX));
+      all = keys.length > 0 ? await area.get(keys) : {};
+    } else {
+      all = await area.get(null);
+    }
+    const copies = [];
+    for (const key of Object.keys(all)) {
+      if (!key.startsWith(V.BACKUP_PREFIX)) continue;
+      const parsed = parseCopy(all[key]);
+      const stamp = COPY_TIME.exec(key);
+      copies.push({ key: key, time: copyTime(key), status: parsed.status, count: parsed.entries.length, sort: stamp ? stamp[0] : "" });
+    }
+    copies.sort((a, b) => (a.sort < b.sort ? 1 : a.sort > b.sort ? -1 : a.key < b.key ? 1 : -1));
+    state.copies = copies;
+  } catch (_) {
+    state.copies = [];
+    say(tr("vocab.copiesFailed"), true);
+  }
+  renderCopies();
 }
 
 // The buttons that depend on the selection and the list, without rebuilding the list.
@@ -351,6 +463,16 @@ function updateActions(visible) {
 
   $("export").textContent = tr(filtered ? "vocab.exportFiltered" : "vocab.exportAll", visible.length);
   $("export").disabled = state.busy || state.loadFailed || state.status === "unreadable" || visible.length === 0;
+  // A backup is the whole book as version 2. A book from a newer version is not backed up here (that would drop what
+  // the newer version added); its copies, if any, are exported as they are.
+  const canBackup = !state.busy && !state.loadFailed && state.status === "ok" && state.entries.length > 0;
+  $("backupExport").disabled = !canBackup;
+  $("upgradeBackup").disabled = !canBackup;
+  $("upgradeSkip").disabled = state.busy || !canWrite();
+  $("backupImport").disabled = state.busy || !canWrite();
+  $("importConfirm").disabled = state.busy || !canWrite() || !state.preview || !state.preview.changed;
+  $("importCancel").disabled = state.busy;
+  for (const btn of $("copyList").querySelectorAll("button.copyExport")) btn.disabled = state.busy;
   $("delete").disabled = state.busy || !canWrite() || selectedVisible.length === 0;
   $("clear").disabled = state.busy || !canWrite() || state.entries.length === 0;
   // Only unreadable data can be backed up and replaced by an empty book; newer data waits for an update.
@@ -402,13 +524,15 @@ function pad(n) {
   return String(n).padStart(2, "0");
 }
 
-function exportAnki() {
-  const entries = visibleEntries();
-  if (entries.length === 0) return;
+function dateStamp() {
   const now = new Date();
-  const name = "BiliIndexTranslate-anki-" + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + ".txt";
-  // A string becomes UTF-8 without a byte order mark: a mark in front of #separator can break Anki's header.
-  const blob = new Blob([V.ankiText(entries)], { type: "text/plain;charset=utf-8" });
+  return now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate());
+}
+
+// Saves text as a file through a link with a download name (needs no extra permission). A string becomes UTF-8 without a byte
+// order mark: a mark in front of #separator can break Anki's header, and a JSON file does not need one.
+function saveText(name, text, type) {
+  const blob = new Blob([text], { type: type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -418,14 +542,76 @@ function exportAnki() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+function exportAnki() {
+  const entries = visibleEntries();
+  if (entries.length === 0) return;
+  const name = "BiliIndexTranslate-anki-" + dateStamp() + ".txt";
+  saveText(name, V.ankiText(entries), "text/plain;charset=utf-8");
   say(tr("vocab.exported", entries.length, name), false);
+}
+
+function exportedBy() {
+  try {
+    return "extension " + chrome.runtime.getManifest().version;
+  } catch (_) {
+    return "extension";
+  }
+}
+
+const JSON_TYPE = "application/json;charset=utf-8";
+
+// The whole book (not the filtered list) as a backup file: only the vocabulary entries, nothing else.
+function exportBackup() {
+  if (state.loadFailed || state.status !== "ok" || state.entries.length === 0) return;
+  const name = "bili-index-translate-vocabulary-" + dateStamp() + ".json";
+  const backup = V.makeBackup(state.entries, exportedBy(), new Date().toISOString());
+  saveText(name, JSON.stringify(backup, null, 2), JSON_TYPE);
+  say(tr("vocab.backupExported", state.entries.length, name), false);
+}
+
+// A copy of old data as a file. A readable one becomes a backup file (import restores it); one that cannot be read, or
+// that a newer version wrote, is saved exactly as stored inside a small wrapper that says it is raw data.
+async function exportCopy(key) {
+  let value;
+  try {
+    const got = await chrome.storage.local.get(key);
+    if (!Object.prototype.hasOwnProperty.call(got, key)) throw new Error("gone");
+    value = got[key];
+  } catch (_) {
+    say(tr("vocab.copiesFailed"), true);
+    await loadCopies();
+    return;
+  }
+  const parsed = parseCopy(value);
+  const at = new Date().toISOString();
+  if (parsed.status === "ok") {
+    const name = "bili-index-translate-vocabulary-copy-" + dateStamp() + ".json";
+    saveText(name, JSON.stringify(V.makeBackup(parsed.entries, exportedBy(), at), null, 2), JSON_TYPE);
+    say(tr("vocab.copyExported", parsed.entries.length, name), false);
+    return;
+  }
+  const name = "bili-index-translate-vocabulary-raw-" + dateStamp() + ".json";
+  const raw = {
+    format: "bili-index-translate/vocabulary-raw-data",
+    note: "Raw data exactly as it was stored in the browser. This is not a vocabulary backup and cannot be imported. 这是浏览器里原样存下的原始数据，不是生词本备份，不能导入。",
+    storageKey: key,
+    exportedAt: at,
+    exportedBy: exportedBy(),
+    data: value === undefined ? null : value
+  };
+  saveText(name, JSON.stringify(raw, null, 2), JSON_TYPE);
+  say(tr("vocab.copyExportedRaw", name), false);
 }
 
 async function send(message) {
   state.busy = true;
   updateActions();
   try {
-    return await chrome.runtime.sendMessage(message);
+    const res = await chrome.runtime.sendMessage(message);
+    if (res && res.reason === "noRoomForUpgrade") state.noRoom = true;
+    return res;
   } catch (_) {
     return null;
   } finally {
@@ -467,6 +653,76 @@ async function resetBook() {
   if (res && res.ok) {
     state.selected.clear();
     say(tr("vocab.resetDone", res.backupKey), false);
+  } else {
+    say(reasonText(res), true);
+  }
+  await load();
+}
+
+// The chosen backup file: read it, say what an import would do (a preview; nothing is sent yet).
+async function chooseBackup() {
+  const input = $("importFile");
+  const file = input.files && input.files[0];
+  input.value = ""; // choosing the same file again must fire "change" again
+  state.preview = null;
+  render();
+  if (!file || !canWrite()) return;
+  if (file.size > V.MAX_BACKUP_BYTES) {
+    say(tr("vocab.importTooBig", V.MAX_BACKUP_BYTES / (1024 * 1024)), true);
+    return;
+  }
+  let text;
+  try {
+    text = await file.text();
+  } catch (_) {
+    say(tr("vocab.importReadFailed"), true);
+    return;
+  }
+  let backup;
+  try {
+    backup = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+  } catch (_) {
+    say(tr("vocab.importNotBackup"), true);
+    return;
+  }
+  const read = V.readBackup(backup);
+  if (!read.ok) {
+    say(reasonText({ reason: read.reason === "tooNew" ? "tooNew" : "invalid" }), true);
+    return;
+  }
+  const plan = V.planImport(state.entries, read.entries, read.invalid);
+  state.preview = { name: String(file.name || ""), backup: backup, counts: plan.counts, changed: plan.changed };
+  render();
+}
+
+function cancelImport() {
+  state.preview = null;
+  render();
+}
+
+// Only now is anything sent. The background plans the import again against what is stored at that moment.
+async function confirmImport() {
+  const p = state.preview;
+  if (!p || !p.changed || !canWrite()) return;
+  const res = await send({ type: "BILI_VOCAB_IMPORT", backup: p.backup });
+  if (res && res.ok) {
+    state.preview = null;
+    say(res.changed ? countsText("vocab.importDone", res.counts) : tr("vocab.importNoChange"), false);
+  } else {
+    if (res && (res.reason === "tooNew" || res.reason === "invalid")) state.preview = null;
+    say(reasonText(res), true);
+  }
+  await load();
+}
+
+// The reader chose to upgrade a version 1 book although no copy of it could be kept.
+async function upgradeWithoutCopy() {
+  if (!canWrite()) return;
+  if (!window.confirm(tr("vocab.upgradeSkipConfirm"))) return;
+  const res = await send({ type: "BILI_VOCAB_UPGRADE", skipSnapshot: true });
+  if (res && res.ok) {
+    state.noRoom = false;
+    say(tr("vocab.upgradeDone"), false);
   } else {
     say(reasonText(res), true);
   }
@@ -518,11 +774,24 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("delete").addEventListener("click", deleteSelected);
   $("clear").addEventListener("click", clearAll);
   $("reset").addEventListener("click", resetBook);
+  $("backupExport").addEventListener("click", exportBackup);
+  $("upgradeBackup").addEventListener("click", exportBackup);
+  $("upgradeSkip").addEventListener("click", upgradeWithoutCopy);
+  $("backupImport").addEventListener("click", () => $("importFile").click());
+  $("importFile").addEventListener("change", chooseBackup);
+  $("importConfirm").addEventListener("click", confirmImport);
+  $("importCancel").addEventListener("click", cancelImport);
+  $("copyList").addEventListener("click", (e) => {
+    const btn = e.target.closest && e.target.closest("button.copyExport");
+    if (btn && btn.dataset.key) exportCopy(btn.dataset.key);
+  });
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && changes[V.STORAGE_KEY]) applyRaw(changes[V.STORAGE_KEY].newValue);
+    if (area === "local" && Object.keys(changes).some((k) => k.startsWith(V.BACKUP_PREFIX))) loadCopies();
     if (area === "sync" && changes.uiLang) applyLanguage(changes.uiLang.newValue);
   });
 
   await load();
+  await loadCopies();
 });

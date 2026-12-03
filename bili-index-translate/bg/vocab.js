@@ -1,5 +1,5 @@
 // bg/vocab.js - the vocabulary book's writes: star toggle, add word / sense / sentence, review, delete selected,
-// clear, upgrade.
+// clear, upgrade, import a backup.
 // Part of the background service worker. Loaded by importScripts in the worker and by require in Node.
 //
 // The book is one value in chrome.storage.local ("vocabulary": { schemaVersion, entries }). Only this module
@@ -170,6 +170,24 @@ function vocabUpgrade(msg) {
   );
 }
 
+// From the vocabulary page: imports the entries of a backup file (msg.backup is the parsed file). The file is read
+// again here, and the import is planned inside the write queue against what is stored at that moment, never against
+// what the page showed: the page's preview is only a preview. Import only adds; when the plan has nothing to change,
+// nothing is written. A backup from a newer version is refused ("tooNew"), another kind of file is "invalid".
+const MAX_IMPORT_ENTRIES = 100000;
+function vocabImport(msg) {
+  const backup = msg ? msg.backup : null;
+  if (backup === null || typeof backup !== "object" || Array.isArray(backup)) return Promise.resolve({ ok: false, reason: "invalid" });
+  if (Array.isArray(backup.entries) && backup.entries.length > MAX_IMPORT_ENTRIES) return Promise.resolve({ ok: false, reason: "invalid" });
+  const read = V.readBackup(backup);
+  if (!read.ok) return Promise.resolve({ ok: false, reason: read.reason === "tooNew" ? "tooNew" : "invalid" });
+  return updateVocabulary((entries) => {
+    const plan = V.planImport(entries, read.entries, read.invalid);
+    const result = { ok: true, counts: plan.counts, changed: plan.changed, count: plan.entries.length };
+    return plan.changed ? { entries: plan.entries, result: result } : { result: result };
+  });
+}
+
 // From the vocabulary page: delete the entries with these ids.
 function vocabDelete(msg) {
   const ids = msg && Array.isArray(msg.ids) ? msg.ids.filter((i) => typeof i === "string") : null;
@@ -213,7 +231,7 @@ function vocabIdle() {
   return writeChain;
 }
 
-const api = { vocabToggle, vocabAdd, vocabAddSense, vocabAddContext, vocabRemoveSense, vocabReview, vocabUpgrade, vocabDelete, vocabClear, vocabReset, vocabIdle };
+const api = { vocabToggle, vocabAdd, vocabAddSense, vocabAddContext, vocabRemoveSense, vocabReview, vocabUpgrade, vocabImport, vocabDelete, vocabClear, vocabReset, vocabIdle };
 if (isNode) module.exports = api;
 else (root.BiliBg = root.BiliBg || {}).vocab = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
