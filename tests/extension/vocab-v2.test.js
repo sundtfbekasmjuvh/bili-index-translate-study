@@ -258,3 +258,16 @@ test("Anki GUID 对旧条目不变: 第 1 版读入再写成第 2 版, 导出的
   const two = V.addSense(after, { ...word("key"), meaning: "关键的" }, ctx(), "n1", AT).entries;
   assert.ok(V.ankiText(two).includes('"bit-n1"') && V.ankiText(two).includes('"bit-abc123"'));
 });
+
+test("addWord / addSense / addContext 只保存清理过的原句: 没带线索的原句存成空线索, 不会报错", () => {
+  const raw = { text: "Press the Enter key.", start: 16, end: 19 };
+  const a = V.addWord([], { ...word("key"), meaning: "按键" }, raw, "w1", AT);
+  assert.equal(a.result, "added");
+  assert.deepEqual(a.entries[0].contexts.map((c) => c.evidence), [[]]);
+  const b = V.addSense(a.entries, { ...word("key"), meaning: "钥匙" }, { ...raw, evidence: ["  Enter  "] }, "w2", AT);
+  assert.equal(b.result, "added");
+  assert.deepEqual(b.entries[0].contexts[0].evidence, ["Enter"]);
+  const c = V.addContext(b.entries, "w2", { text: "She unlocked the door with her key.", start: 31, end: 34 }, AT);
+  assert.equal(c.result, "added");
+  assert.deepEqual(c.entries.find((e) => e.id === "w2").contexts[1].evidence, []);
+});

@@ -430,11 +430,12 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
    * the entries that are there), "full", or "invalid" (a context that does not pass sanitizeContext).
    */
   function addWord(entries, draft, context, id, addedAt) {
-    if (context && !sanitizeContext(context)) return { entries: entries.slice(), result: "invalid" };
+    const checked = context ? sanitizeContext(context) : null;
+    if (context && !checked) return { entries: entries.slice(), result: "invalid" };
     const same = findHeadword(entries, draft.kind, draft.text, draft.sourceLanguage, draft.targetLanguage);
     if (same.length > 0) return { entries: entries.slice(), result: "exists", ids: same.map((e) => e.id) };
     if (entries.length >= MAX_ENTRIES) return { entries: entries.slice(), result: "full" };
-    const entry = withContext(draft, context, id, addedAt);
+    const entry = withContext(draft, checked, id, addedAt);
     return { entries: [entry, ...entries], result: "added", id: entry.id };
   }
 
@@ -443,11 +444,12 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
    * normalizing) as one already saved for the word is "exists" (with its id). Otherwise as addWord.
    */
   function addSense(entries, draft, context, id, addedAt) {
-    if (context && !sanitizeContext(context)) return { entries: entries.slice(), result: "invalid" };
+    const checked = context ? sanitizeContext(context) : null;
+    if (context && !checked) return { entries: entries.slice(), result: "invalid" };
     const same = findHeadword(entries, draft.kind, draft.text, draft.sourceLanguage, draft.targetLanguage).filter((e) => sameMeaning(e.meaning, draft.meaning));
     if (same.length > 0) return { entries: entries.slice(), result: "exists", ids: same.map((e) => e.id) };
     if (entries.length >= MAX_ENTRIES) return { entries: entries.slice(), result: "full" };
-    const entry = withContext(draft, context, id, addedAt);
+    const entry = withContext(draft, checked, id, addedAt);
     return { entries: [entry, ...entries], result: "added", id: entry.id };
   }
 
@@ -458,13 +460,14 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
   function addContext(entries, id, context, addedAt) {
     const index = entries.findIndex((e) => e.id === id && e.kind === "word");
     if (index < 0) return { entries: entries.slice(), result: "missing" };
-    if (!sanitizeContext(context)) return { entries: entries.slice(), result: "invalid" };
+    const checked = sanitizeContext(context);
+    if (!checked) return { entries: entries.slice(), result: "invalid" };
     const entry = entries[index];
     const have = entry.contexts || [];
-    if (have.some((c) => sameSentence(c.text, context.text))) return { entries: entries.slice(), result: "exists" };
+    if (have.some((c) => sameSentence(c.text, checked.text))) return { entries: entries.slice(), result: "exists" };
     if (have.length >= MAX_CONTEXTS) return { entries: entries.slice(), result: "full" };
     const next = entries.slice();
-    next[index] = { ...entry, contexts: [...have, makeContext(context, addedAt)] };
+    next[index] = { ...entry, contexts: [...have, makeContext(checked, addedAt)] };
     return { entries: next, result: "added" };
   }
 
