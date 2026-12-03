@@ -18,6 +18,11 @@ const ANNOTATE =
 const VOCAB =
   typeof module !== "undefined" && module.exports ? require("./vocab.js") : (importScripts("vocab.js"), globalThis.BiliVocab);
 
+// Glossary parser and whole-word matcher (shared with the options page's preview). Loaded like annotate.js; bg/prompts.js
+// reaches it as globalThis.BiliGlossary.
+const GLOSSARY =
+  typeof module !== "undefined" && module.exports ? require("./glossary.js") : (importScripts("glossary.js"), globalThis.BiliGlossary);
+
 // The worker's code lives in bg/*.js, loaded here in dependency order (lowest layer first). importScripts may
 // only run during the worker's first synchronous execution, so this stays at the top level.
 const BG =

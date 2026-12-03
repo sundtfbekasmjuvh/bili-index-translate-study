@@ -334,6 +334,17 @@ public partial class SettingsWindow : Window
 
     private void OnEndpointInputChanged(object sender, TextChangedEventArgs e) => SyncFormatUi();
 
+    private void OnGlossaryTextChanged(object sender, TextChangedEventArgs e) => SyncGlossaryPreview();
+
+    /// <summary>The "Try a sentence" line: the rules the sentence would hit, by the matcher the translator uses (greyed out with the glossary).</summary>
+    private void SyncGlossaryPreview()
+    {
+        if (GlossaryTryBox is null || GlossaryTryResult is null || GlossaryBox is null) return;
+        GlossaryTryResult.Text = GlossaryTryBox.IsEnabled
+            ? GlossaryPreview.Describe(GlossaryBox.Text, GlossaryTryBox.Text, Loc.Instance.Language)
+            : string.Empty;
+    }
+
     private ApiFormat SelectedFormat => (ApiFormat)Math.Max(0, ApiFormatBox.SelectedIndex);
 
     /// <summary>
@@ -342,11 +353,12 @@ public partial class SettingsWindow : Window
     /// </summary>
     private void SyncFormatUi()
     {
-        if (EndpointMismatchText is null || RelayBox2 is null || GlossaryBox is null) return;
+        if (EndpointMismatchText is null || RelayBox2 is null || GlossaryBox is null || GlossaryTryBox is null) return;
         var format = SelectedFormat;
 
         var chat = EndpointFormatCheck.UsesChatModels(format);
-        ModelBox.IsEnabled = VisionModelBox.IsEnabled = GlossaryBox.IsEnabled = chat;
+        ModelBox.IsEnabled = VisionModelBox.IsEnabled = GlossaryBox.IsEnabled = GlossaryTryBox.IsEnabled = chat;
+        SyncGlossaryPreview();
 
         EndpointPlaceholder.Text = EndpointFormatCheck.Placeholder(format);
         EndpointPlaceholder.Visibility = EndpointBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;

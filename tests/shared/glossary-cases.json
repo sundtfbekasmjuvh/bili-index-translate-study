@@ -1,0 +1,459 @@
+[
+  {
+    "name": "key hits a standalone word",
+    "glossary": "key => 钥匙",
+    "text": "Press the key.",
+    "hits": [
+      "key"
+    ]
+  },
+  {
+    "name": "key does not hit keyboard",
+    "glossary": "key => 钥匙",
+    "text": "Use the keyboard.",
+    "hits": []
+  },
+  {
+    "name": "key does not hit monkey",
+    "glossary": "key => 钥匙",
+    "text": "The monkey sat down.",
+    "hits": []
+  },
+  {
+    "name": "key hits next to Chinese characters",
+    "glossary": "key => 钥匙",
+    "text": "用key打开",
+    "hits": [
+      "key"
+    ]
+  },
+  {
+    "name": "key does not hit inside api_key (underscore is a word character)",
+    "glossary": "key => 钥匙",
+    "text": "Set api_key first.",
+    "hits": []
+  },
+  {
+    "name": "hyphen is a boundary, so key hits in key-value (known behavior)",
+    "glossary": "key => 钥匙",
+    "text": "A key-value store.",
+    "hits": [
+      "key"
+    ]
+  },
+  {
+    "name": "key does not hit keystone (only s, es, 's are accepted)",
+    "glossary": "key => 钥匙",
+    "text": "The keystone holds.",
+    "hits": []
+  },
+  {
+    "name": "key hits at the very start and end of the text",
+    "glossary": "key => 钥匙",
+    "text": "key",
+    "hits": [
+      "key"
+    ]
+  },
+  {
+    "name": "key does not hit when glued to digits",
+    "glossary": "key => 钥匙",
+    "text": "key2 and 2key",
+    "hits": []
+  },
+  {
+    "name": "plural s",
+    "glossary": "key => 钥匙",
+    "text": "Two keys here.",
+    "hits": [
+      "key"
+    ]
+  },
+  {
+    "name": "API hits APIs",
+    "glossary": "API => 接口",
+    "text": "We expose APIs.",
+    "hits": [
+      "API"
+    ]
+  },
+  {
+    "name": "API hits API's",
+    "glossary": "API => 接口",
+    "text": "The API's design.",
+    "hits": [
+      "API"
+    ]
+  },
+  {
+    "name": "API hits a curly apostrophe possessive",
+    "glossary": "API => 接口",
+    "text": "The API’s design.",
+    "hits": [
+      "API"
+    ]
+  },
+  {
+    "name": "box hits boxes",
+    "glossary": "box => 盒子",
+    "text": "Three boxes.",
+    "hits": [
+      "box"
+    ]
+  },
+  {
+    "name": "plural suffix is case-insensitive",
+    "glossary": "API => 接口",
+    "text": "Many APIS exist.",
+    "hits": [
+      "API"
+    ]
+  },
+  {
+    "name": "plural suffix still needs a boundary after it",
+    "glossary": "box => 盒子",
+    "text": "The boxesque style.",
+    "hits": []
+  },
+  {
+    "name": "C++ checks only the left side",
+    "glossary": "C++ => C 加加",
+    "text": "I write C++17 code.",
+    "hits": [
+      "C++"
+    ]
+  },
+  {
+    "name": "C++ does not hit inside a longer word on the left",
+    "glossary": "C++ => C 加加",
+    "text": "Learn ABC++ now.",
+    "hits": []
+  },
+  {
+    "name": ".NET checks only the right side",
+    "glossary": ".NET => 点NET",
+    "text": "Use ASP.NET today.",
+    "hits": [
+      ".NET"
+    ]
+  },
+  {
+    "name": ".NET does not hit when a letter follows",
+    "glossary": ".NET => 点NET",
+    "text": "Use .NETWORK now.",
+    "hits": []
+  },
+  {
+    "name": "Node.js hits as a whole word",
+    "glossary": "Node.js => 节点",
+    "text": "Run Node.js here.",
+    "hits": [
+      "Node.js"
+    ]
+  },
+  {
+    "name": "Node.js does not hit inside a longer word",
+    "glossary": "Node.js => 节点",
+    "text": "Run Node.jsx here.",
+    "hits": []
+  },
+  {
+    "name": "Python编程 checks only the left side (Chinese end is not a word character)",
+    "glossary": "Python编程 => Python programming",
+    "text": "学习Python编程入门",
+    "hits": [
+      "Python编程"
+    ]
+  },
+  {
+    "name": "Python编程 left boundary",
+    "glossary": "Python编程 => Python programming",
+    "text": "xPython编程",
+    "hits": []
+  },
+  {
+    "name": "trailing star: config* hits configuration",
+    "glossary": "config* => 配置",
+    "text": "Open the configuration file.",
+    "hits": [
+      "config"
+    ]
+  },
+  {
+    "name": "without star config does not hit configuration",
+    "glossary": "config => 配置",
+    "text": "Open the configuration file.",
+    "hits": []
+  },
+  {
+    "name": "leading star: *ware hits firmware",
+    "glossary": "*ware => 件",
+    "text": "Update the firmware.",
+    "hits": [
+      "ware"
+    ]
+  },
+  {
+    "name": "both stars: *fig* is the old substring match",
+    "glossary": "*fig* => 图",
+    "text": "The configuration.",
+    "hits": [
+      "fig"
+    ]
+  },
+  {
+    "name": "the star is removed in a locked term and in the target",
+    "glossary": "config*",
+    "text": "See configuration.",
+    "hits": [
+      "config"
+    ]
+  },
+  {
+    "name": "empty after removing stars is ignored",
+    "glossary": "*\n** => x\n*key* => 钥匙",
+    "text": "a keyboard",
+    "hits": [
+      "key"
+    ]
+  },
+  {
+    "name": "overlap: the longer entry wins the same place",
+    "glossary": "Enter key => 回车键\nkey => 钥匙",
+    "text": "Press the Enter key.",
+    "hits": [
+      "Enter key"
+    ]
+  },
+  {
+    "name": "overlap: a second free occurrence keeps the shorter entry",
+    "glossary": "Enter key => 回车键\nkey => 钥匙",
+    "text": "Press the Enter key, then find your key.",
+    "hits": [
+      "Enter key",
+      "key"
+    ]
+  },
+  {
+    "name": "overlap: file order does not matter, length does",
+    "glossary": "key => 钥匙\nEnter key => 回车键",
+    "text": "Press the Enter key.",
+    "hits": [
+      "Enter key"
+    ]
+  },
+  {
+    "name": "overlap: plural suffix is part of the taken range",
+    "glossary": "keys => 按键组\nkey => 钥匙",
+    "text": "Hold the keys.",
+    "hits": [
+      "keys"
+    ]
+  },
+  {
+    "name": "overlap: equal length keeps file order and the first wins",
+    "glossary": "ab* => 一\n*bc => 二",
+    "text": "abc",
+    "hits": [
+      "ab"
+    ]
+  },
+  {
+    "name": "Chinese compound matches as a fragment",
+    "glossary": "机器学习 => ML",
+    "text": "深度机器学习模型",
+    "hits": [
+      "机器学习"
+    ]
+  },
+  {
+    "name": "Chinese term with a Latin neighbour",
+    "glossary": "模型 => model",
+    "text": "GPT模型很强",
+    "hits": [
+      "模型"
+    ]
+  },
+  {
+    "name": "Japanese fragment inside kana text",
+    "glossary": "機械学習 => 机器学习",
+    "text": "これは機械学習です",
+    "hits": [
+      "機械学習"
+    ]
+  },
+  {
+    "name": "Japanese katakana term between particles",
+    "glossary": "サーバー => 服务器",
+    "text": "このサーバーはそのサーバーより速い",
+    "hits": [
+      "サーバー"
+    ]
+  },
+  {
+    "name": "Korean term with a particle hits",
+    "glossary": "키 => 钥匙",
+    "text": "키를 누르세요",
+    "hits": [
+      "키"
+    ]
+  },
+  {
+    "name": "Korean term inside a longer Hangul word still hits",
+    "glossary": "키 => 钥匙",
+    "text": "키보드",
+    "hits": [
+      "키"
+    ]
+  },
+  {
+    "name": "Thai term matches as a fragment",
+    "glossary": "กุญแจ => 钥匙",
+    "text": "ใช้กุญแจเปิด",
+    "hits": [
+      "กุญแจ"
+    ]
+  },
+  {
+    "name": "case-insensitive source and text",
+    "glossary": "pytorch => PyTorch 框架",
+    "text": "I like PYTORCH a lot.",
+    "hits": [
+      "pytorch"
+    ]
+  },
+  {
+    "name": "case-insensitive with a different case in the glossary",
+    "glossary": "PyTorch => 火炬",
+    "text": "use pytorch",
+    "hits": [
+      "PyTorch"
+    ]
+  },
+  {
+    "name": "locked term keeps itself as the target",
+    "glossary": "Flash-Attention",
+    "text": "uses flash-attention here",
+    "hits": [
+      "Flash-Attention"
+    ]
+  },
+  {
+    "name": "duplicates differing in case or stars: the first one stays",
+    "glossary": "key => 一\nKEY => 二\nkey* => 三",
+    "text": "a key",
+    "hits": [
+      "key"
+    ]
+  },
+  {
+    "name": "comments and empty lines are skipped",
+    "glossary": "# note\n// note\n\n  \nkey => 钥匙\n#key2 => no",
+    "text": "a key",
+    "hits": [
+      "key"
+    ]
+  },
+  {
+    "name": "all separators are accepted",
+    "glossary": "a1 => A\nb1 -> B\nc1 → C\nd1\tD\ne1 = E",
+    "text": "a1 b1 c1 d1 e1",
+    "hits": [
+      "a1",
+      "b1",
+      "c1",
+      "d1",
+      "e1"
+    ]
+  },
+  {
+    "name": "CRLF line endings",
+    "glossary": "key => 钥匙\r\napple => 苹果\r\n",
+    "text": "key and apple",
+    "hits": [
+      "apple",
+      "key"
+    ]
+  },
+  {
+    "name": "supplementary-plane Han character is not a word character",
+    "glossary": "𠮷 => 吉\nabc => x",
+    "text": "abc𠮷",
+    "hits": [
+      "abc",
+      "𠮷"
+    ]
+  },
+  {
+    "name": "a supplementary-plane letter next to the term blocks it",
+    "glossary": "key => 钥匙",
+    "text": "key𝖺",
+    "hits": []
+  },
+  {
+    "name": "combining mark counts as part of the word",
+    "glossary": "cafe => 咖啡馆",
+    "text": "café au lait",
+    "hits": []
+  },
+  {
+    "name": "accented letter counts as part of the word",
+    "glossary": "cafe => 咖啡馆",
+    "text": "cafÉ and café",
+    "hits": []
+  },
+  {
+    "name": "at most 24 hits, in processing order (longer first, then file order)",
+    "glossary": "w00 => t\nw01 => t\nw02 => t\nw03 => t\nw04 => t\nw05 => t\nw06 => t\nw07 => t\nw08 => t\nw09 => t\nw10 => t\nw11 => t\nw12 => t\nw13 => t\nw14 => t\nw15 => t\nw16 => t\nw17 => t\nw18 => t\nw19 => t\nw20 => t\nw21 => t\nw22 => t\nw23 => t\nw24 => t\nw25 => t\nw26 => t\nw27 => t\nw28 => t\nw29 => t",
+    "text": "w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29",
+    "hits": [
+      "w00",
+      "w01",
+      "w02",
+      "w03",
+      "w04",
+      "w05",
+      "w06",
+      "w07",
+      "w08",
+      "w09",
+      "w10",
+      "w11",
+      "w12",
+      "w13",
+      "w14",
+      "w15",
+      "w16",
+      "w17",
+      "w18",
+      "w19",
+      "w20",
+      "w21",
+      "w22",
+      "w23"
+    ]
+  },
+  {
+    "name": "hits come out longest first",
+    "glossary": "bb => 2\nd => 4\ncccccc => 3\naaaa => 1",
+    "text": "aaaa bb cccccc d",
+    "hits": [
+      "cccccc",
+      "aaaa",
+      "bb",
+      "d"
+    ]
+  },
+  {
+    "name": "empty text and empty glossary",
+    "glossary": "key => 钥匙",
+    "text": "",
+    "hits": []
+  },
+  {
+    "name": "whitespace-only glossary",
+    "glossary": "  \n\n",
+    "text": "key",
+    "hits": []
+  }
+]
