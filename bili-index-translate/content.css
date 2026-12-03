@@ -461,6 +461,34 @@ html[data-bit-theme="dark"] {
   color: var(--bit-ink);
 }
 
+#bili-index-study-panel .bit-context-box {
+  background: var(--bit-pill-bg);
+  border-left: 2.5px solid var(--bit-accent);
+  border-radius: 5px;
+  padding: 6px 9px;
+  margin-bottom: 9px;
+  font-size: calc(12px * var(--bit-scale));
+  line-height: 1.52;
+  color: var(--bit-ink);
+}
+
+#bili-index-study-panel .bit-context-word {
+  font-weight: 700;
+}
+
+#bili-index-study-panel .bit-context-evidence {
+  background: var(--bit-accent-soft);
+  color: inherit;
+  border-radius: 2px;
+  box-shadow: 0 -1px 0 var(--bit-accent-border) inset;
+}
+
+#bili-index-study-panel .bit-context-note {
+  margin-top: 3px;
+  font-size: calc(10.5px * var(--bit-scale));
+  color: var(--bit-ink-secondary);
+}
+
 #bili-index-study-panel .bit-grammar-label {
   font-weight: 700;
   color: var(--bit-accent);

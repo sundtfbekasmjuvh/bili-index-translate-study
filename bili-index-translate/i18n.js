@@ -262,7 +262,11 @@
       "opt.annot.clearArmed": "Press “Confirm clearing” again within a few seconds to delete every saved word.",
       "opt.annot.cleared": "Saved words cleared.",
       "opt.annot.clearFailed": "Could not clear the saved words.",
-      "opt.annot.resetKept": "The saved words were not cleared."
+      "opt.annot.resetKept": "The saved words were not cleared.",
+      "panel.contextStudy": "Meaning in this sentence",
+      "panel.contextStudyTitle": "Open a Study Card for this word as it is used in its sentence. The whole sentence is sent to the model.",
+      "study.contextWillSend": "The whole sentence will be sent to the model.",
+      "study.contextSent": "The whole sentence was sent to the model."
     },
 
     "zh-CN": {
@@ -515,7 +519,11 @@
       "opt.annot.clearArmed": "几秒内再点一次“确认清空”，才会删除全部已存的词。",
       "opt.annot.cleared": "已清空已存的词。",
       "opt.annot.clearFailed": "没能清空已存的词。",
-      "opt.annot.resetKept": "已存的词没有清除。"
+      "opt.annot.resetKept": "已存的词没有清除。",
+      "panel.contextStudy": "看本句词义",
+      "panel.contextStudyTitle": "按这个词在它所在句子里的意思打开学习卡片。会把这一整句发给模型。",
+      "study.contextWillSend": "会把这一整句发给模型。",
+      "study.contextSent": "已把这一整句发给模型。"
     }
   };
 

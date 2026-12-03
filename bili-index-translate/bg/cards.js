@@ -165,6 +165,21 @@ function cleanStr(v) {
   return typeof v === "string" ? v.trim() : v == null ? "" : String(v).trim();
 }
 
+// The phrases a card quotes from the sentence it was opened for: at most 3 strings of at most 80 characters, trimmed,
+// without empty or repeated ones. Longer ones are dropped, not cut, as a cut phrase is no longer a quote.
+function cleanEvidence(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const phrase = item.trim();
+    if (!phrase || phrase.length > 80 || out.includes(phrase)) continue;
+    out.push(phrase);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
 function normalizeCardItem(c, sourceText) {
   if (!c || typeof c !== "object") return null;
   const term = cleanStr(c.term || c.word || c.headword);
@@ -187,7 +202,8 @@ function normalizeCardItem(c, sourceText) {
   }
 
   const surface = cleanStr(c.surface);
-  return {
+  const evidence = cleanEvidence(c.evidence);
+  const item = {
     term: term || cleanStr(sourceText).slice(0, 60),
     surface: surface && surface.toLowerCase() !== (term || "").toLowerCase() ? surface : "",
     reading: cleanStr(c.reading || c.phonetic || c.ipa || c.pronunciation),
@@ -199,6 +215,9 @@ function normalizeCardItem(c, sourceText) {
     collocations: collocations,
     example: example
   };
+  // Only a card opened for a sentence has one; the others keep their shape.
+  if (evidence.length > 0) item.evidence = evidence;
+  return item;
 }
 
 function normalizeStudyDeck(obj, sourceText, sourceSetting) {
