@@ -1,0 +1,293 @@
+{
+  "format": "bili-index-translate/vocabulary-backup",
+  "formatVersion": 1,
+  "schemaVersion": 2,
+  "exportedAt": "2026-12-03T00:00:00.000Z",
+  "exportedBy": "extension 1.11.0",
+  "entries": [
+    {
+      "id": "b3-sent-1",
+      "kind": "sentence",
+      "text": "The expedition persevered toward the summit despite the storm.",
+      "translation": "探险队不顾风暴，坚持向山顶前进。",
+      "reading": "",
+      "partOfSpeech": "",
+      "register": "",
+      "meaning": "",
+      "nuance": "",
+      "memoryAid": "",
+      "collocations": [],
+      "exampleSource": "",
+      "exampleTarget": "",
+      "sourceLanguage": "en-US",
+      "targetLanguage": "中文",
+      "addedAt": "2026-12-01T08:00:00.000Z",
+      "contexts": [],
+      "review": {
+        "right": 0,
+        "wrong": 0,
+        "lastAt": ""
+      }
+    },
+    {
+      "id": "b3-sent-2",
+      "kind": "sentence",
+      "text": "Hello  world",
+      "translation": "你好，世界",
+      "reading": "",
+      "partOfSpeech": "",
+      "register": "",
+      "meaning": "",
+      "nuance": "",
+      "memoryAid": "",
+      "collocations": [],
+      "exampleSource": "",
+      "exampleTarget": "",
+      "sourceLanguage": "",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-11-30T08:00:00.000Z",
+      "contexts": [],
+      "review": {
+        "right": 0,
+        "wrong": 0,
+        "lastAt": ""
+      }
+    },
+    {
+      "id": "b3-sent-3",
+      "kind": "sentence",
+      "text": "今日は天気がいいですね。",
+      "translation": "今天天气真好呢。",
+      "reading": "",
+      "partOfSpeech": "",
+      "register": "",
+      "meaning": "",
+      "nuance": "",
+      "memoryAid": "",
+      "collocations": [],
+      "exampleSource": "",
+      "exampleTarget": "",
+      "sourceLanguage": "ja",
+      "targetLanguage": "简体中文",
+      "addedAt": "2026-11-29T08:00:00.000Z",
+      "contexts": [],
+      "review": {
+        "right": 0,
+        "wrong": 0,
+        "lastAt": ""
+      }
+    },
+    {
+      "id": "b3-word-key-1",
+      "kind": "word",
+      "text": "key",
+      "translation": "",
+      "reading": "kiː",
+      "partOfSpeech": "noun",
+      "register": "",
+      "meaning": "钥匙",
+      "nuance": "开锁用的工具",
+      "memoryAid": "key = 开门的关键",
+      "collocations": [
+        "car key",
+        "house key"
+      ],
+      "exampleSource": "I lost my key.",
+      "exampleTarget": "我把钥匙弄丢了。",
+      "sourceLanguage": "en",
+      "targetLanguage": "中文",
+      "addedAt": "2026-11-28T08:00:00.000Z",
+      "contexts": [
+        {
+          "text": "She unlocked the door with her key.",
+          "start": 31,
+          "end": 34,
+          "evidence": [
+            "unlocked the door"
+          ],
+          "addedAt": "2026-11-28T08:00:00.000Z"
+        },
+        {
+          "text": "He turned the key slowly.",
+          "start": 14,
+          "end": 17,
+          "evidence": [],
+          "addedAt": "2026-11-28T09:00:00.000Z"
+        }
+      ],
+      "review": {
+        "right": 2,
+        "wrong": 1,
+        "lastAt": "2026-12-02T07:30:00.000Z"
+      }
+    },
+    {
+      "id": "b3-word-key-2",
+      "kind": "word",
+      "text": "key",
+      "translation": "",
+      "reading": "kiː",
+      "partOfSpeech": "noun",
+      "register": "",
+      "meaning": "键盘上的键",
+      "nuance": "",
+      "memoryAid": "",
+      "collocations": [],
+      "exampleSource": "",
+      "exampleTarget": "",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-11-28T07:00:00.000Z",
+      "contexts": [
+        {
+          "text": "Press the Enter key.",
+          "start": 16,
+          "end": 19,
+          "evidence": [
+            "Press",
+            "Enter"
+          ],
+          "addedAt": "2026-11-28T07:00:00.000Z"
+        }
+      ],
+      "review": {
+        "right": 0,
+        "wrong": 0,
+        "lastAt": ""
+      }
+    },
+    {
+      "id": "b3-word-key-3",
+      "kind": "word",
+      "text": "Key",
+      "translation": "",
+      "reading": "",
+      "partOfSpeech": "adjective",
+      "register": "",
+      "meaning": "关键的",
+      "nuance": "",
+      "memoryAid": "",
+      "collocations": [],
+      "exampleSource": "",
+      "exampleTarget": "",
+      "sourceLanguage": "",
+      "targetLanguage": "中文",
+      "addedAt": "2026-11-27T08:00:00.000Z",
+      "contexts": [
+        {
+          "text": "This is the key to the whole problem.",
+          "start": 12,
+          "end": 15,
+          "evidence": [
+            "to the whole problem"
+          ],
+          "addedAt": "2026-11-27T08:00:00.000Z"
+        }
+      ],
+      "review": {
+        "right": 0,
+        "wrong": 0,
+        "lastAt": ""
+      }
+    },
+    {
+      "id": "b3-word-gift-en",
+      "kind": "word",
+      "text": "Gift",
+      "translation": "",
+      "reading": "",
+      "partOfSpeech": "noun",
+      "register": "",
+      "meaning": "礼物",
+      "nuance": "",
+      "memoryAid": "",
+      "collocations": [],
+      "exampleSource": "",
+      "exampleTarget": "",
+      "sourceLanguage": "en",
+      "targetLanguage": "中文",
+      "addedAt": "2026-11-26T08:00:00.000Z",
+      "contexts": [],
+      "review": {
+        "right": 0,
+        "wrong": 0,
+        "lastAt": ""
+      }
+    },
+    {
+      "id": "b3-word-gift-de",
+      "kind": "word",
+      "text": "Gift",
+      "translation": "",
+      "reading": "",
+      "partOfSpeech": "Nomen",
+      "register": "",
+      "meaning": "毒药",
+      "nuance": "",
+      "memoryAid": "",
+      "collocations": [],
+      "exampleSource": "",
+      "exampleTarget": "",
+      "sourceLanguage": "de",
+      "targetLanguage": "中文",
+      "addedAt": "2026-11-25T08:00:00.000Z",
+      "contexts": [],
+      "review": {
+        "right": 0,
+        "wrong": 0,
+        "lastAt": ""
+      }
+    },
+    {
+      "id": "b3-word-ephemeral",
+      "kind": "word",
+      "text": "ephemeral",
+      "translation": "",
+      "reading": "",
+      "partOfSpeech": "",
+      "register": "",
+      "meaning": "短暂的",
+      "nuance": "",
+      "memoryAid": "",
+      "collocations": [],
+      "exampleSource": "",
+      "exampleTarget": "",
+      "sourceLanguage": "",
+      "targetLanguage": "Chinese",
+      "addedAt": "2026-11-24T08:00:00.000Z",
+      "contexts": [],
+      "review": {
+        "right": 0,
+        "wrong": 0,
+        "lastAt": ""
+      }
+    },
+    {
+      "id": "b3-word-runup",
+      "kind": "word",
+      "text": "run up",
+      "translation": "",
+      "reading": "rʌn ʌp",
+      "partOfSpeech": "phrasal verb",
+      "register": "informal",
+      "meaning": "to accumulate (a bill)",
+      "nuance": "stronger than add",
+      "memoryAid": "stairs",
+      "collocations": [
+        "run up a bill",
+        "run up against"
+      ],
+      "exampleSource": "She ran up a huge bill.",
+      "exampleTarget": "她欠下了一大笔账单。",
+      "sourceLanguage": "en-US",
+      "targetLanguage": "zh-CN",
+      "addedAt": "2026-11-23T08:00:00.000Z",
+      "contexts": [],
+      "review": {
+        "right": 0,
+        "wrong": 3,
+        "lastAt": "2026-12-01T20:00:00.000Z"
+      }
+    }
+  ]
+}

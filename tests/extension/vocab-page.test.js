@@ -42,6 +42,8 @@ globalThis.chrome = {
       if (msg.type === "BILI_VOCAB_DELETE") return bgVocab.vocabDelete(msg);
       if (msg.type === "BILI_VOCAB_CLEAR") return bgVocab.vocabClear();
       if (msg.type === "BILI_VOCAB_RESET") return bgVocab.vocabReset();
+      if (msg.type === "BILI_VOCAB_IMPORT") return bgVocab.vocabImport(msg);
+      if (msg.type === "BILI_VOCAB_UPGRADE") return bgVocab.vocabUpgrade(msg);
       throw new Error("unexpected " + msg.type);
     }
   },
@@ -71,12 +73,13 @@ const SEED = [
   entry("word", "ephemeral", { addedAt: "2026-01-01T00:00:00.000Z", meaning: "短暂的" })
 ];
 
-async function openPage({ lang = "zh-CN", stored = V.makeStore(SEED), voices = [], confirmAnswer = true } = {}) {
+async function openPage({ lang = "zh-CN", stored = V.makeStore(SEED), voices = [], confirmAnswer = true, extraLocal = {} } = {}) {
   for (const k of Object.keys(local)) delete local[k];
   for (const k of Object.keys(sync)) delete sync[k];
   changedListeners.length = 0;
   sentMessages.length = 0;
   if (stored) local.vocabulary = stored;
+  Object.assign(local, extraLocal);
   sync.uiLang = lang;
 
   const doc = documentFromHtml(HTML);
@@ -534,4 +537,284 @@ test("列表: 同一个词的几个义项各占一行, 用释义和原句数区�
   const [first, second] = [p.itemText(p.items()[0]), p.itemText(p.items()[1])];
   assert.ok(first.includes("key") && first.includes("钥匙") && first.includes("原句 2 句"));
   assert.ok(second.includes("key") && second.includes("关键的") && !second.includes("原句"));
+});
+
+
+// ---- 备份: 导出, 导入 (先预览再确认), 存储不够时的升级, 旧数据副本 -------------------------------------------------
+
+globalThis.chrome.runtime.getManifest = () => ({ version: "1.2.3" });
+
+const fakeFile = (text, name = "backup.json", over = {}) => ({ name, size: Buffer.byteLength(text), text: async () => text, ...over });
+const chooseFile = async (p, file) => {
+  p.$("importFile").files = [file];
+  p.$("importFile").dispatch("change");
+  await settle();
+};
+const backupJson = (entries, over = {}) => JSON.stringify({ ...V.makeBackup(entries, "extension 1.0", "2026-12-03T00:00:00.000Z"), ...over });
+const newWord = (id, text, meaning = "m-" + text) => V.makeEntry(V.forStudyCard({ term: text, meaning: meaning }, { sourceLang: "en" }, "中文"), id, "2026-12-02T00:00:00.000Z");
+
+test("导出备份: 整本 (不是筛选结果), 文件名带日期, JSON 里只有格式头和条目, 不加字节序标记", async () => {
+  const p = await openPage();
+  p.$("search").value = "run";
+  p.$("search").dispatch("input");
+  assert.equal(p.$("backupExport").disabled, false);
+  p.$("backupExport").click();
+  assert.equal(p.downloads.length, 1);
+  assert.match(p.downloads[0].download, /^bili-index-translate-vocabulary-\d{8}\.json$/);
+  const text = p.downloads[0].text;
+  assert.notEqual(text.charCodeAt(0), 0xfeff);
+  const file = JSON.parse(text);
+  assert.deepEqual(Object.keys(file), ["format", "formatVersion", "schemaVersion", "exportedAt", "exportedBy", "entries"]);
+  assert.equal(file.format, "bili-index-translate/vocabulary-backup");
+  assert.equal(file.exportedBy, "extension 1.2.3");
+  assert.equal(file.entries.length, 3, "搜索框里有字也导出整本");
+  assert.equal(p.items().length, 1, "列表确实被筛过了");
+  assert.deepEqual(file.entries.map((e) => e.id), ["id-Theexpeditionpersevered", "id-runup", "id-ephemeral"]);
+  assert.equal(V.readBackup(file).ok, true);
+  assert.equal(p.$("status").textContent, "已导出 3 条的备份：" + p.downloads[0].download);
+  assert.deepEqual(sentMessages, [], "导出不发消息");
+});
+
+test("导出备份: 空书、读不懂、更新版本的书里不可用", async () => {
+  for (const stored of [null, "garbage", { schemaVersion: 3, entries: [] }, { schemaVersion: 3, entries: V.makeStore(SEED).entries }]) {
+    const p = await openPage({ stored });
+    assert.equal(p.$("backupExport").disabled, true, JSON.stringify(stored).slice(0, 40));
+    p.$("backupExport").click();
+    assert.equal(p.downloads.length, 0);
+  }
+});
+
+test("导入备份: 选文件后先预览各类数量, 点\"导入\"才发消息; 完成后提示结果", async () => {
+  const p = await openPage();
+  const existingSentence = V.parseStore(V.makeStore(SEED)).entries.find((e) => e.kind === "sentence");
+  const runUp = V.parseStore(V.makeStore(SEED)).entries.find((e) => e.text === "run up");
+  const file = JSON.parse(
+    backupJson([
+      newWord("n1", "fresh"), // 新增
+      { ...existingSentence }, // 已存在 (同 id 同内容)
+      { ...existingSentence, id: "other-id" }, // 已存在 (同一句, 不同 id)
+      { ...runUp, meaning: "文件里的释义" } // 保留现有
+    ])
+  );
+  file.entries.push({ id: "broken" }); // 无法读取
+  await chooseFile(p, fakeFile(JSON.stringify(file), "my-backup.json"));
+  assert.deepEqual(sentMessages, [], "预览阶段什么都没发");
+  assert.equal(p.$("importPreview").hidden, false);
+  assert.equal(p.$("importTitle").textContent, "备份文件：my-backup.json");
+  assert.equal(p.$("importCounts").textContent, "新增 1 · 已存在 2 · 保留现有 1 · 超出上限 0 · 无法读取 1");
+  assert.equal(p.$("importConfirm").disabled, false);
+  assert.equal(p.items().length, 3, "还没有导入");
+
+  p.$("importConfirm").click();
+  await settle();
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0].type, "BILI_VOCAB_IMPORT");
+  assert.deepEqual(sent()[0].backup, file, "发的是读到的整个文件内容");
+  assert.equal(p.$("status").textContent, "导入完成。新增 1 · 已存在 2 · 保留现有 1 · 超出上限 0 · 无法读取 1");
+  assert.equal(p.$("importPreview").hidden, true);
+  assert.equal(p.items().length, 4);
+  assert.equal(local.vocabulary.entries.find((e) => e.id === runUp.id).meaning, runUp.meaning, "保留现有内容");
+});
+
+test("导入备份: 没有新内容时说明, \"导入\"不可用; 取消不发消息; 选同一个文件还能再选", async () => {
+  const p = await openPage();
+  const same = V.parseStore(V.makeStore(SEED)).entries;
+  await chooseFile(p, fakeFile(backupJson(same)));
+  assert.equal(p.$("importCounts").textContent, "新增 0 · 已存在 3 · 保留现有 0 · 超出上限 0 · 无法读取 0 — 这个文件里没有新内容：里面的条目生词本里都已经有了。");
+  assert.equal(p.$("importConfirm").disabled, true);
+  p.$("importConfirm").click();
+  await settle();
+  assert.deepEqual(sentMessages, []);
+
+  await chooseFile(p, fakeFile(backupJson([newWord("n1", "fresh")])));
+  assert.equal(p.$("importConfirm").disabled, false);
+  assert.equal(p.$("importFile").value, "", "选过的文件被清掉, 同一个文件可以再选");
+  p.$("importCancel").click();
+  assert.equal(p.$("importPreview").hidden, true);
+  assert.deepEqual(sentMessages, []);
+  assert.equal(p.items().length, 3);
+});
+
+test("导入备份: 不是 JSON, 不是备份, 来自更新版本, 太大, 读不了 -- 都只提示, 不预览, 不发消息", async () => {
+  const p = await openPage();
+  const good = JSON.parse(backupJson([newWord("n1", "fresh")]));
+  const cases = [
+    [fakeFile("not json at all"), "这个文件不是 Bili Index Translate 的生词本备份，没有导入任何内容。"],
+    [fakeFile(JSON.stringify({ ...good, format: "other" })), "这个文件不是 Bili Index Translate 的生词本备份，没有导入任何内容。"],
+    [fakeFile(JSON.stringify(V.makeStore(SEED))), "这个文件不是 Bili Index Translate 的生词本备份，没有导入任何内容。"],
+    [fakeFile(JSON.stringify({ ...good, schemaVersion: 3 })), "这份备份来自更新版本的 Bili Index Translate。请先更新扩展。没有导入任何内容。"],
+    [fakeFile(JSON.stringify({ ...good, formatVersion: 2 })), "这份备份来自更新版本的 Bili Index Translate。请先更新扩展。没有导入任何内容。"],
+    [{ name: "big.json", size: 20 * 1024 * 1024 + 1, text: async () => assert.fail("too big to be read") }, "这个文件超过 20 MB，没有读取，也没有导入任何内容。"],
+    [{ name: "x.json", size: 5, text: async () => { throw new Error("read error"); } }, "读不了这个文件，没有导入任何内容。"]
+  ];
+  for (const [file, message] of cases) {
+    await chooseFile(p, file);
+    assert.equal(p.$("status").textContent, message);
+    assert.equal(p.$("status").className, "err");
+    assert.equal(p.$("importPreview").hidden, true);
+  }
+  assert.deepEqual(sentMessages, []);
+  assert.equal(p.items().length, 3);
+});
+
+test("导入备份: 书是只读 (更新版本) 或读不懂时不能导入", async () => {
+  for (const stored of [{ schemaVersion: 3, entries: V.makeStore(SEED).entries }, "garbage"]) {
+    const p = await openPage({ stored });
+    assert.equal(p.$("backupImport").disabled, true);
+    await chooseFile(p, fakeFile(backupJson([newWord("n1", "fresh")])));
+    assert.equal(p.$("importPreview").hidden, true);
+  }
+  assert.deepEqual(sentMessages, []);
+  const ok = await openPage();
+  assert.equal(ok.$("backupImport").disabled, false);
+});
+
+test("导入备份: 后台拒绝时 (更新版本的书) 提示原因, 书不变", async () => {
+  const p = await openPage();
+  await chooseFile(p, fakeFile(backupJson([newWord("n1", "fresh")])));
+  // 预览之后, 另一个标签页的扩展把书写成了更新的版本
+  local.vocabulary = { schemaVersion: 3, entries: [] };
+  p.$("importConfirm").click();
+  await settle();
+  assert.equal(p.$("status").textContent, I18N.translate("zh-CN", "vocab.readOnly"));
+  assert.deepEqual(local.vocabulary, { schemaVersion: 3, entries: [] });
+});
+
+test("第 1 版的书存储不够留副本: 页面说明, 提供\"导出备份\"和\"不留副本直接升级\"(确认后才发 BILI_VOCAB_UPGRADE {skipSnapshot:true})", async () => {
+  const v1 = { schemaVersion: 1, entries: V.makeStore(SEED).entries.map(({ contexts, review, ...e }) => e) };
+  const p = await openPage({ stored: v1, confirmAnswer: false });
+  assert.equal(p.$("upgradePanel").hidden, true, "平时不显示");
+  const realSet = localArea.set;
+  localArea.set = async () => {
+    throw new Error("quota exceeded");
+  };
+  try {
+    p.items()[0].children[0].click();
+    p.$("delete").click();
+    await settle();
+  } finally {
+    localArea.set = realSet;
+  }
+  assert.equal(p.$("upgradePanel").hidden, false);
+  assert.equal(p.$("upgradeText").textContent, "浏览器存储空间不够留一份旧数据副本，所以生词本没有升级，也没有做任何修改。请先导出备份，再升级。");
+  assert.equal(p.$("status").className, "err");
+  assert.equal(local.vocabulary, v1, "什么都没写");
+  assert.equal(p.items().length, 3);
+
+  // 导出备份: 第 1 版的书也能导出, 内容是读到的整本
+  p.$("upgradeBackup").click();
+  assert.equal(p.downloads.length, 1);
+  assert.equal(JSON.parse(p.downloads[0].text).entries.length, 3);
+
+  // 确认框取消: 不发消息; 确认: 发 skipSnapshot:true, 升级后提示消失, 没有副本
+  const before = sentMessages.length;
+  p.$("upgradeSkip").click();
+  await settle();
+  assert.equal(p.confirms.length, 1);
+  assert.equal(p.confirms[0], "不留旧数据副本，直接把生词本升级到新格式吗？请先确认已经导出了备份。");
+  assert.equal(sentMessages.length, before);
+  assert.equal(local.vocabulary, v1);
+
+  const yes = await openPage({ stored: v1, confirmAnswer: true });
+  localArea.set = async () => {
+    throw new Error("quota exceeded");
+  };
+  try {
+    yes.items()[0].children[0].click();
+    yes.$("delete").click();
+    await settle();
+  } finally {
+    localArea.set = realSet;
+  }
+  assert.equal(yes.$("upgradePanel").hidden, false);
+  yes.$("upgradeSkip").click();
+  await settle();
+  assert.deepEqual(sent().slice(-1), [{ type: "BILI_VOCAB_UPGRADE", skipSnapshot: true }]);
+  assert.equal(local.vocabulary.schemaVersion, 2);
+  assert.equal(local.vocabulary.entries.length, 3, "条目一条不少");
+  assert.equal(yes.$("upgradePanel").hidden, true);
+  assert.equal(yes.$("status").textContent, "生词本已升级。");
+  assert.deepEqual(Object.keys(local).filter((k) => k.startsWith("vocabularyBackup-v1-")), [], "不留副本");
+});
+
+test("旧数据副本: 列出 vocabularyBackup-* (时间, 条数, 读不懂和更新版本的也列出), 可导出, 只读不删", async () => {
+  const v1Copy = { schemaVersion: 1, entries: V.makeStore(SEED).entries.slice(0, 2).map(({ contexts, review, ...e }) => e) };
+  const extraLocal = {
+    "vocabularyBackup-v1-2026-12-01T10:00:00.000Z": v1Copy,
+    "vocabularyBackup-2026-11-01T00:00:00.000Z": { schemaVersion: 1, entries: "oops" },
+    "vocabularyBackup-v1-2026-12-02T10:00:00.000Z": { schemaVersion: 3, entries: [{ id: "future" }] },
+    "vocabularyBackup-v1-2026-12-03T10:00:00.000Z": null,
+    translationCache: { big: "not listed" }
+  };
+  const snapshot = JSON.stringify(extraLocal);
+  const p = await openPage({ extraLocal });
+  assert.equal(p.$("copies").hidden, false);
+  const rows = p.$("copyList").children;
+  assert.equal(rows.length, 4, "别的键不列出");
+  const labels = rows.map((li) => li.children[0].textContent);
+  assert.ok(/ · 来自更新版本$/.test(labels[1]) && /· 读不懂的数据$/.test(labels[0]) && /· 2 条$/.test(labels[2]) && /· 读不懂的数据$/.test(labels[3]), labels.join(" | "));
+  assert.deepEqual(rows.map((li) => li.children[1].dataset.key), [
+    "vocabularyBackup-v1-2026-12-03T10:00:00.000Z",
+    "vocabularyBackup-v1-2026-12-02T10:00:00.000Z",
+    "vocabularyBackup-v1-2026-12-01T10:00:00.000Z",
+    "vocabularyBackup-2026-11-01T00:00:00.000Z"
+  ], "新到旧");
+  assert.equal(rows[2].children[1].textContent, "导出为备份文件");
+
+  // 读得懂的: 导出成备份文件, 导入能恢复
+  rows[2].children[1].click();
+  await settle();
+  assert.equal(p.downloads.length, 1);
+  assert.match(p.downloads[0].download, /^bili-index-translate-vocabulary-copy-\d{8}\.json$/);
+  const read = V.readBackup(p.downloads[0].text);
+  assert.equal(read.ok, true);
+  assert.deepEqual(read.entries.map((e) => e.id).sort(), v1Copy.entries.map((e) => e.id).sort());
+  assert.equal(read.entries.length, 2);
+
+  // 读不懂的 (和更新版本的): 原样放进写明是原始数据的 JSON 文件, 不能当备份导入
+  rows[3].children[1].click();
+  await settle();
+  const raw = JSON.parse(p.downloads[1].text);
+  assert.match(p.downloads[1].download, /^bili-index-translate-vocabulary-raw-\d{8}\.json$/);
+  assert.equal(raw.format, "bili-index-translate/vocabulary-raw-data");
+  assert.match(raw.note, /原始数据/);
+  assert.match(raw.note, /Raw data/);
+  assert.equal(raw.storageKey, "vocabularyBackup-2026-11-01T00:00:00.000Z");
+  assert.deepEqual(raw.data, { schemaVersion: 1, entries: "oops" });
+  assert.equal(V.readBackup(raw).reason, "notBackup");
+  rows[1].children[1].click();
+  await settle();
+  assert.deepEqual(JSON.parse(p.downloads[2].text).data, { schemaVersion: 3, entries: [{ id: "future" }] });
+  rows[0].children[1].click();
+  await settle();
+  assert.equal(JSON.parse(p.downloads[3].text).data, null);
+
+  // 只读: 没发过任何消息, 存储里的键一个没动
+  assert.deepEqual(sentMessages, []);
+  for (const [k, v] of Object.entries(extraLocal)) assert.equal(JSON.stringify(local[k]), JSON.stringify(v), k);
+  assert.equal(JSON.stringify(extraLocal), snapshot);
+});
+
+test("旧数据副本: 没有副本时整块不显示; 新出现的副本 (storage.onChanged) 会列出来; 支持 storage.local.getKeys 时只读副本的键", async () => {
+  const p = await openPage();
+  assert.equal(p.$("copies").hidden, true);
+  local["vocabularyBackup-v1-2026-12-05T00:00:00.000Z"] = { schemaVersion: 1, entries: [] };
+  for (const fn of changedListeners) fn({ "vocabularyBackup-v1-2026-12-05T00:00:00.000Z": { newValue: {} } }, "local");
+  await settle();
+  assert.equal(p.$("copies").hidden, false);
+  assert.equal(p.$("copyList").children.length, 1);
+
+  localArea.getKeys = async () => Object.keys(local);
+  const getCalls = [];
+  const realGet = localArea.get;
+  localArea.get = async (keys) => (getCalls.push(keys), realGet(keys));
+  try {
+    const q = await openPage({ extraLocal: { "vocabularyBackup-2026-01-01T00:00:00.000Z": "garbage", other: 1 } });
+    assert.equal(q.$("copyList").children.length, 1);
+    assert.ok(getCalls.some((k) => Array.isArray(k) && k.length === 1 && k[0].startsWith("vocabularyBackup-")), "只按副本的键去读");
+    assert.ok(!getCalls.includes(null));
+  } finally {
+    delete localArea.getKeys;
+    localArea.get = realGet;
+  }
 });

@@ -387,7 +387,7 @@ test("右键菜单: 有 \"打开生词本\", 标题跟随界面语言, 点击打
 
 test("bg/vocab.js 导出写入函数, 不直接碰 chrome.storage.sync", async () => {
   assert.deepEqual(Object.keys(vocabBg).sort(), [
-    "vocabAdd", "vocabAddContext", "vocabAddSense", "vocabClear", "vocabDelete", "vocabIdle", "vocabRemoveSense", "vocabReset", "vocabReview", "vocabToggle", "vocabUpgrade"
+    "vocabAdd", "vocabAddContext", "vocabAddSense", "vocabClear", "vocabDelete", "vocabIdle", "vocabImport", "vocabRemoveSense", "vocabReset", "vocabReview", "vocabToggle", "vocabUpgrade"
   ]);
   reset();
   await toggle(sentence("sync check"));
@@ -766,4 +766,149 @@ test("BILI_VOCAB_REMOVE_SENSE 走同一个串行队列, 拒绝更高版本和读
   reset("garbage");
   assert.deepEqual(await removeSense("x", wordDraft("key")), { ok: false, reason: "unreadable" });
   assert.equal(setCalls, 0);
+});
+
+// ---- BILI_VOCAB_IMPORT: 导入备份 (规划在队列里、对着当时存的数据重做, 只增不删) ----
+
+const importBackup = (backup, sender = EXT_PAGE) => send({ type: "BILI_VOCAB_IMPORT", backup }, sender);
+const backupFile = (entries, over = {}) => ({ ...V.makeBackup(entries, "extension 1.0", "2026-12-03T00:00:00.000Z"), ...over });
+const bookOf = (entries) => V.makeStore(entries);
+
+test("BILI_VOCAB_IMPORT: 只接受扩展页面, 被拒绝时没有任何存储读写", async () => {
+  reset(bookOf([]));
+  setCalls = 0;
+  let reads = 0;
+  const get = localArea.get;
+  localArea.get = (...a) => (reads++, get(...a));
+  try {
+    const foreignPage = { id: "other-id", url: "chrome-extension://ext-id/vocabulary.html" };
+    const noId = { url: "chrome-extension://ext-id/vocabulary.html", tab: { id: 5, windowId: 9 } };
+    for (const sender of [tab(5), foreignPage, noId, undefined, { id: "ext-id", url: "https://evil.example/" }]) {
+      const out = await new Promise((resolve) => {
+        const ret = hooks.message({ type: "BILI_VOCAB_IMPORT", backup: backupFile([wordDraft("x")]) }, sender, resolve);
+        assert.equal(ret, false);
+      });
+      assert.deepEqual(out, FORBIDDEN);
+    }
+    assert.equal(reads, 0);
+    assert.equal(setCalls, 0);
+  } finally {
+    localArea.get = get;
+  }
+});
+
+test("BILI_VOCAB_IMPORT: 导入空书得到全部新增, 保留原 id; 再导入一次 changed=false 且不写", async () => {
+  reset();
+  const sample = JSON.parse(require("node:fs").readFileSync(require("node:path").resolve(__dirname, "../shared/vocab-backup-sample.json"), "utf8"));
+  const out = await importBackup(sample);
+  assert.deepEqual(out, { ok: true, counts: { same: 0, kept: 0, duplicate: 0, new: 10, overCapacity: 0, invalid: 0 }, changed: true, count: 10 });
+  assert.equal(stored().schemaVersion, 2);
+  assert.deepEqual(stored().entries.map((e) => e.id), sample.entries.map((e) => e.id));
+  assert.deepEqual(V.parseStore(stored()).entries.length, 10);
+  assert.equal(setCalls, 1);
+
+  const again = await importBackup(sample);
+  assert.deepEqual(again, { ok: true, counts: { same: 10, kept: 0, duplicate: 0, new: 0, overCapacity: 0, invalid: 0 }, changed: false, count: 10 });
+  assert.equal(setCalls, 1, "没有变化就不写");
+});
+
+test("BILI_VOCAB_IMPORT: 在队列里对着当时存的数据重新规划 (页面预览之后别的写入已经发生)", async () => {
+  reset(bookOf([]));
+  const file = backupFile([wordDraft("alpha"), wordDraft("beta")].map((d, i) => V.makeEntry(d, "id-" + i, "2026-12-01T00:00:0" + i + ".000Z")));
+  // 预览时书是空的 (两条都是 new); 导入进队列前, 另一个标签页先加了 alpha (同词头同释义, 不同 id)
+  const [added, imported] = await Promise.all([add(wordDraft("alpha")), importBackup(file)]);
+  assert.equal(added.ok, true);
+  assert.deepEqual(imported.counts, { same: 0, kept: 0, duplicate: 1, new: 1, overCapacity: 0, invalid: 0 });
+  assert.equal(imported.count, 2);
+  assert.deepEqual(stored().entries.map((e) => e.text).sort(), ["alpha", "beta"]);
+  assert.ok(!stored().entries.some((e) => e.id === "id-0"), "重复的那条没有再加一份");
+  // 队列里读的是存储里的值, 不是页面给的: 同一个 id 内容不同 -> kept, 现有内容不变
+  const existing = stored().entries.find((e) => e.text === "beta");
+  const changedFile = backupFile([{ ...existing, meaning: "文件里改过的释义", contexts: [{ text: "Beta sentence.", start: 0, end: 4, evidence: [], addedAt: "2026-12-01T00:00:00.000Z" }] }]);
+  const kept = await importBackup(changedFile);
+  assert.equal(kept.counts.kept, 1);
+  assert.equal(kept.changed, true, "原句补上了");
+  const after = stored().entries.find((e) => e.id === existing.id);
+  assert.equal(after.meaning, existing.meaning);
+  assert.deepEqual(after.contexts.map((c) => c.text), ["Beta sentence."]);
+});
+
+test("BILI_VOCAB_IMPORT: 更新版本的备份 (tooNew) 和不是备份的东西拒绝, 不读存储不写", async () => {
+  reset(bookOf([]));
+  setCalls = 0;
+  const good = backupFile([wordDraft("x")]);
+  assert.deepEqual(await importBackup({ ...good, formatVersion: 2 }), { ok: false, reason: "tooNew" });
+  assert.deepEqual(await importBackup({ ...good, schemaVersion: 3 }), { ok: false, reason: "tooNew" });
+  for (const bad of [undefined, null, "text", 5, [], {}, { ...good, format: "other" }, { ...good, entries: "x" }]) {
+    assert.deepEqual(await importBackup(bad), { ok: false, reason: "invalid" }, JSON.stringify(bad));
+  }
+  assert.deepEqual(await send({ type: "BILI_VOCAB_IMPORT" }, EXT_PAGE), { ok: false, reason: "invalid" });
+  assert.equal(setCalls, 0);
+  assert.deepEqual(stored().entries, []);
+});
+
+test("BILI_VOCAB_IMPORT: 坏条目跳过并计入 invalid, 其余导入; 5000 条上限; 现有条目不被删除", async () => {
+  const have = Array.from({ length: 4999 }, (_, i) => V.makeEntry(wordDraft("w" + i), "have-" + i, "2026-01-01T00:00:00.000Z"));
+  reset(bookOf(have));
+  const file = backupFile([V.makeEntry(wordDraft("n1"), "n1", AT_NEW), V.makeEntry(wordDraft("n2"), "n2", AT_NEW)]);
+  file.entries.push({ id: "bad", kind: "nope" }, null);
+  const out = await importBackup(file);
+  assert.deepEqual(out.counts, { same: 0, kept: 0, duplicate: 0, new: 1, overCapacity: 1, invalid: 2 });
+  assert.equal(out.count, 5000);
+  assert.equal(stored().entries.length, 5000);
+  assert.ok(have.every((h) => stored().entries.some((e) => e.id === h.id)), "现有的一条不少");
+  assert.ok(stored().entries.some((e) => e.id === "n1") && !stored().entries.some((e) => e.id === "n2"));
+});
+const AT_NEW = "2026-12-02T00:00:00.000Z";
+
+test("BILI_VOCAB_IMPORT: 更高版本和读不懂的存储拒绝 (readOnly / unreadable), 不写", async () => {
+  const file = backupFile([wordDraft("x")]);
+  const newer = { schemaVersion: 3, entries: [] };
+  reset(newer);
+  assert.deepEqual(await importBackup(file), { ok: false, reason: "readOnly" });
+  assert.equal(local.vocabulary, newer);
+  reset("garbage");
+  assert.deepEqual(await importBackup(file), { ok: false, reason: "unreadable" });
+  assert.equal(local.vocabulary, "garbage");
+  assert.equal(setCalls, 0);
+});
+
+test("BILI_VOCAB_IMPORT: 第 1 版的书有变化时和别的写入一样留副本; 配额不够返回 noRoomForUpgrade 且什么都不写; 没变化不升级", async () => {
+  const original = v1Book();
+  reset(original);
+  const file = backupFile([V.makeEntry(wordDraft("fresh"), "fresh-1", AT_NEW)]);
+  failSets = 1;
+  assert.deepEqual(await importBackup(file), { ok: false, reason: "noRoomForUpgrade" });
+  assert.equal(local.vocabulary, original);
+  assert.deepEqual(snapshotKeys(), []);
+
+  const out = await importBackup(file);
+  assert.equal(out.ok, true);
+  assert.equal(out.counts.new, 1);
+  assert.equal(stored().schemaVersion, 2);
+  assert.equal(snapshotKeys().length, 1);
+  assert.equal(local[snapshotKeys()[0]].schemaVersion, 1);
+
+  // 文件里没有新内容: 第 1 版的书原样留着 (不写, 也不留副本)
+  reset(v1Book());
+  const same = backupFile(V.parseStore(v1Book()).entries);
+  const unchanged = await importBackup(same);
+  assert.equal(unchanged.ok, true);
+  assert.equal(unchanged.changed, false);
+  assert.equal(stored().schemaVersion, 1);
+  assert.deepEqual(snapshotKeys(), []);
+  assert.equal(setCalls, 0);
+});
+
+test("BILI_VOCAB_IMPORT: 导入只增不删 -- 备份文件是空的或只有别的词, 现有的条目一条不少, 内容不变", async () => {
+  reset();
+  const first = await toggle(sentence("Keep me"));
+  assert.equal(first.ok, true);
+  const before = JSON.stringify(stored());
+  assert.equal((await importBackup(backupFile([]))).changed, false);
+  assert.equal(JSON.stringify(stored()), before);
+  const other = await importBackup(backupFile([V.makeEntry(wordDraft("other"), "o1", AT_NEW)]));
+  assert.equal(other.counts.new, 1);
+  assert.ok(stored().entries.some((e) => e.text === "Keep me"));
+  assert.equal(stored().entries.length, 2);
 });

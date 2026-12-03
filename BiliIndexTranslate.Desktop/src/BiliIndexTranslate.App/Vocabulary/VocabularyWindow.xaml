@@ -39,6 +39,8 @@
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
           <Button x:Name="DeleteButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_Delete}" Click="OnDelete" Margin="0,0,6,0" />
           <Button x:Name="ClearButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_Clear}" Click="OnClear" Margin="0,0,6,0" />
+          <Button x:Name="ImportBackupButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_BackupImport}" Click="OnImportBackup" Margin="0,0,6,0" />
+          <Button x:Name="ExportBackupButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_BackupExport}" Click="OnExportBackup" Margin="0,0,6,0" />
           <Button x:Name="ExportButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Vocab_Export}" Click="OnExport" />
         </StackPanel>
         <TextBlock x:Name="CountText" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" />

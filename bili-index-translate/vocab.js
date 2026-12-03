@@ -501,6 +501,167 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
     return [];
   }
 
+  // ---- backup: the file, reading it, planning an import ---------------------------------------
+  // The backup file is the same on both sides (the desktop app's VocabularyBackup.cs): { format, formatVersion,
+  // schemaVersion, exportedAt, exportedBy, entries }, with the entries as they are stored. It holds the vocabulary
+  // entries only: no settings, no API key, no glossary. An import only adds: it never deletes an entry and never
+  // changes what a saved entry says (it only adds sentences the entry does not have yet).
+
+  const BACKUP_FORMAT = "bili-index-translate/vocabulary-backup";
+  const BACKUP_FORMAT_VERSION = 1;
+  const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
+
+  /** The backup file's content for these entries (in the order given). exportedAt is an ISO string. */
+  function makeBackup(entries, exportedBy, exportedAt) {
+    return {
+      format: BACKUP_FORMAT,
+      formatVersion: BACKUP_FORMAT_VERSION,
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: typeof exportedAt === "string" ? exportedAt : new Date().toISOString(),
+      exportedBy: str(exportedBy),
+      entries: makeStore(entries).entries
+    };
+  }
+
+  /**
+   * Reads a backup file (its text, or the parsed value). { ok: true, formatVersion, schemaVersion, exportedAt, exportedBy,
+   * entries, invalid } where invalid counts the entries that could not be read (they are skipped: an import is the
+   * reader's own action and skipping never loses saved data), or { ok: false, reason }:
+   *   notJson    the text is not JSON;
+   *   notBackup  another format, or no readable version numbers or entries list;
+   *   tooNew     the file's formatVersion or schemaVersion is newer than this program knows: refused.
+   * A version 1 file is fine. Each entry is read with the same rule as a stored one (readEntry).
+   */
+  function readBackup(raw) {
+    let doc = raw;
+    if (typeof raw === "string") {
+      try {
+        doc = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
+      } catch (_) {
+        return { ok: false, reason: "notJson" };
+      }
+    }
+    if (!isObject(doc) || doc.format !== BACKUP_FORMAT) return { ok: false, reason: "notBackup" };
+    const formatVersion = doc.formatVersion;
+    const schemaVersion = doc.schemaVersion;
+    if (!Number.isInteger(formatVersion) || formatVersion < 1 || !Number.isInteger(schemaVersion) || schemaVersion < 1) return { ok: false, reason: "notBackup" };
+    if (formatVersion > BACKUP_FORMAT_VERSION || schemaVersion > SCHEMA_VERSION) return { ok: false, reason: "tooNew" };
+    if (!Array.isArray(doc.entries)) return { ok: false, reason: "notBackup" };
+    const entries = [];
+    let invalid = 0;
+    for (const item of doc.entries) {
+      const e = readEntry(item, schemaVersion >= 2);
+      if (e && !isBlank(e.text)) entries.push(e);
+      else invalid++;
+    }
+    return { ok: true, formatVersion: formatVersion, schemaVersion: schemaVersion, exportedAt: str(doc.exportedAt), exportedBy: str(doc.exportedBy), entries: entries, invalid: invalid };
+  }
+
+  // What an entry says, apart from its sentences and review counts (those are merged, never compared).
+  const CONTENT_FIELDS = ["kind", "text", ...STRING_FIELDS, "addedAt"];
+  function sameContent(a, b) {
+    for (const f of CONTENT_FIELDS) if (str(a[f]) !== str(b[f])) return false;
+    const ca = Array.isArray(a.collocations) ? a.collocations : [];
+    const cb = Array.isArray(b.collocations) ? b.collocations : [];
+    return ca.length === cb.length && ca.every((s, i) => s === cb[i]);
+  }
+
+  // The sentences of `have` plus those of `add` it does not have yet (same sentence: case and white space do not
+  // matter), up to 5, existing ones first.
+  function unionContexts(have, add) {
+    const out = have.slice();
+    for (const c of add) {
+      if (out.length >= MAX_CONTEXTS) break;
+      if (!out.some((x) => sameSentence(x.text, c.text))) out.push({ ...c, evidence: (c.evidence || []).slice() });
+    }
+    return out;
+  }
+
+  /**
+   * What importing `incoming` (the readable entries of a backup) into `existing` would do, without doing it. Every
+   * incoming entry is one of:
+   *   same         the same id and the same content;
+   *   kept         the same id, different content: the saved one stays as it is;
+   *   duplicate    another id, but the same sentence, or the same headword (findHeadword rules) with the same meaning;
+   *   new          added, with its own id (so the Anki GUID stays the same too);
+   *   overCapacity would be new but the book is at 5000 entries;
+   *   invalid      cannot be read (`invalid` counts those readBackup skipped, plus any entry here that has no id, kind or text).
+   * For same, kept and duplicate the saved entry gets the sentences it does not have yet (a word only, up to 5, the
+   * saved ones first); its review counts and every other field stay. Returns { counts, entries (the whole book after
+   * the import, newest first), changed }. changed is false when nothing would be written.
+   */
+  function planImport(existing, incoming, invalid) {
+    const counts = { same: 0, kept: 0, duplicate: 0, new: 0, overCapacity: 0, invalid: Number.isInteger(invalid) && invalid > 0 ? invalid : 0 };
+    const merged = existing.slice();
+    const byId = new Map();
+    const byHead = new Map();
+    const register = (e, index) => {
+      byId.set(e.id, index);
+      const key = headwordKey(e.kind, e.text, e.targetLanguage);
+      if (!byHead.has(key)) byHead.set(key, []);
+      byHead.get(key).push(index);
+    };
+    merged.forEach((e, i) => register(e, i));
+    // The saved entry an incoming one duplicates: the newest of the matching ones (the first when the times are equal).
+    const findDuplicate = (e) => {
+      const candidates = byHead.get(headwordKey(e.kind, e.text, e.targetLanguage)) || [];
+      let best;
+      for (const i of candidates) {
+        const c = merged[i];
+        if (e.kind === "word" && !(sourcesCompatible(c.sourceLanguage, e.sourceLanguage) && sameMeaning(c.meaning, e.meaning))) continue;
+        if (best === undefined || Date.parse(c.addedAt) > Date.parse(merged[best].addedAt)) best = i;
+      }
+      return best;
+    };
+
+    let changed = false;
+    let added = false;
+    for (const e of incoming) {
+      if (!isObject(e) || typeof e.id !== "string" || isBlank(e.id) || !KINDS.includes(e.kind) || typeof e.text !== "string" || isBlank(e.text)) {
+        counts.invalid++;
+        continue;
+      }
+      let index = byId.get(e.id);
+      let bucket = null;
+      if (index !== undefined) bucket = sameContent(merged[index], e) ? "same" : "kept";
+      else {
+        index = findDuplicate(e);
+        if (index !== undefined) bucket = "duplicate";
+      }
+      if (bucket) {
+        counts[bucket]++;
+        const target = merged[index];
+        if (target.kind === "word" && e.kind === "word") {
+          const have = target.contexts || [];
+          const contexts = unionContexts(have, Array.isArray(e.contexts) ? e.contexts : []);
+          if (contexts.length !== have.length) {
+            merged[index] = { ...target, contexts: contexts };
+            changed = true;
+          }
+        }
+        continue;
+      }
+      if (merged.length >= MAX_ENTRIES) {
+        counts.overCapacity++;
+        continue;
+      }
+      const entry = {
+        ...e,
+        collocations: Array.isArray(e.collocations) ? e.collocations.slice() : [],
+        contexts: unionContexts([], Array.isArray(e.contexts) ? e.contexts : []),
+        review: isObject(e.review) ? { ...e.review } : emptyReview()
+      };
+      merged.push(entry);
+      register(entry, merged.length - 1);
+      counts.new++;
+      changed = true;
+      added = true;
+    }
+    // Stable: saved entries keep their order, new ones go where their time puts them (after saved ones of the same time).
+    if (added) merged.sort((a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt));
+    return { counts: counts, entries: merged, changed: changed };
+  }
+
   // ---- details -------------------------------------------------------------------------------
 
   const clean = (s) => str(s).trim();
@@ -623,6 +784,9 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
     STORAGE_KEY,
     BACKUP_PREFIX,
     UPGRADE_BACKUP_PREFIX,
+    BACKUP_FORMAT,
+    BACKUP_FORMAT_VERSION,
+    MAX_BACKUP_BYTES,
     MAX_CONTEXTS,
     DECK_NAME,
     GUID_PREFIX,
@@ -656,6 +820,9 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
     recordReview,
     removeIds,
     clear,
+    makeBackup,
+    readBackup,
+    planImport,
     details,
     ankiText,
     ankiHtml,

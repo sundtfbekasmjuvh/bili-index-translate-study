@@ -69,6 +69,24 @@ public enum VocabularyReviewResult
     SaveFailed,
 }
 
+public enum VocabularyImportResult
+{
+    /// <summary>The plan had something to add and it was saved.</summary>
+    Imported,
+
+    /// <summary>Nothing in the backup is new: nothing was written.</summary>
+    Unchanged,
+
+    /// <summary>The book was written by a newer version (or could not be read); nothing is changed.</summary>
+    ReadOnly,
+
+    /// <summary>The file could not be written; the book is as it was.</summary>
+    SaveFailed,
+}
+
+/// <param name="Plan">What the import did (or, for <see cref="VocabularyImportResult.Unchanged"/> and <see cref="VocabularyImportResult.SaveFailed"/>, would have done); null when the book is read-only.</param>
+public sealed record VocabularyImportOutcome(VocabularyImportResult Result, VocabularyImportPlan? Plan);
+
 /// <summary>
 /// The vocabulary book: a plain JSON file <c>{ "schemaVersion": 2, "entries": [ ... ] }</c>, saved after every change
 /// (temp file in the same folder, flushed, then replaced). Not encrypted and never sent anywhere. A malformed file is
@@ -344,6 +362,45 @@ public sealed class VocabularyStore
     private static string IsoTime(DateTimeOffset at)
         => at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// What importing this backup would do to the book as it is now, without doing it (the preview). Null when the book is read-only.
+    /// </summary>
+    public VocabularyImportPlan? PreviewImport(VocabularyBackupContent backup)
+    {
+        lock (_gate)
+        {
+            if (_readOnly) return null;
+            return VocabularyBackup.PlanImport(_entries, backup.Entries, backup.Invalid);
+        }
+    }
+
+    /// <summary>
+    /// Imports the entries of a backup. The plan is made again here, inside the lock, against the entries as they are at this moment (what
+    /// the preview showed may be old). Import only adds: no entry is removed and none changes except for sentences added to a saved word.
+    /// Nothing is written when the plan has no change; when the file cannot be written the entries are put back as they were.
+    /// </summary>
+    public VocabularyImportOutcome Import(VocabularyBackupContent backup)
+    {
+        ArgumentNullException.ThrowIfNull(backup);
+        VocabularyImportPlan plan;
+        lock (_gate)
+        {
+            if (_readOnly) return new(VocabularyImportResult.ReadOnly, null);
+            plan = VocabularyBackup.PlanImport(_entries, backup.Entries, backup.Invalid);
+            if (!plan.Changed) return new(VocabularyImportResult.Unchanged, plan);
+            var before = _entries.ToArray();
+            Restore(plan.Entries.ToArray());
+            if (!SaveLocked())
+            {
+                Restore(before);
+                return new(VocabularyImportResult.SaveFailed, plan);
+            }
+            _log?.Info("vocab", $"vocabulary import: {plan.Counts.New} new, {plan.Counts.Same + plan.Counts.Duplicate} already saved, {plan.Counts.Kept} kept, {plan.Counts.OverCapacity} over the limit, {plan.Counts.Invalid} unreadable");
+        }
+        Changed?.Invoke();
+        return new(VocabularyImportResult.Imported, plan);
+    }
+
     // ---- internals ----------------------------------------------------------------------------
 
     private VocabularyEntry? FindByKey(string key)
@@ -456,6 +513,42 @@ public sealed class VocabularyStore
             }
         }
         return true;
+    }
+
+    /// <summary>The serializer settings of the book file; the backup file uses them too.</summary>
+    internal static JsonSerializerOptions SerializerOptions => JsonOptions;
+
+    /// <summary>The time as the extension writes it (<c>2026-12-03T10:00:00.000Z</c>).</summary>
+    internal static string FormatTime(DateTimeOffset at) => IsoTime(at);
+
+    /// <summary>
+    /// Reads one entry of a backup file the way a stored one is read (the same checks as the extension's readEntry): null when the shape
+    /// is wrong (no id, a kind other than "sentence" or "word", no text or time, a field of the wrong type, a bad context or review).
+    /// <paramref name="withV2"/> is false for a version 1 file: its contexts and review are not read, the entry gets them empty.
+    /// </summary>
+    internal static VocabularyEntry? ReadEntryNode(JsonNode? node, bool withV2)
+    {
+        if (node is not JsonObject obj) return null;
+        if (!IsString(obj["id"]) || string.IsNullOrWhiteSpace(obj["id"]!.GetValue<string>())) return null;
+        if (!IsString(obj["kind"]) || obj["kind"]!.GetValue<string>() is not ("sentence" or "word")) return null;
+        if (!IsString(obj["text"]) || !IsTime(obj["addedAt"])) return null;
+        try
+        {
+            if (withV2) ValidateV2Fields(obj);
+            else
+            {
+                obj.Remove("contexts");
+                obj.Remove("review");
+            }
+            var entry = obj.Deserialize<VocabularyEntry>(JsonOptions);
+            if (entry is null) return null;
+            entry = Sanitize(entry);
+            return withV2 ? entry : entry with { Contexts = [], Review = new VocabularyReview() };
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
     }
 
     private static VocabularyEntry Sanitize(VocabularyEntry e) => e with

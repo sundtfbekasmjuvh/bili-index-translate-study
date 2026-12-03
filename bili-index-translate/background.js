@@ -48,7 +48,7 @@ const { ensureDirectRule, directHeaderRule, installDirectRule } = BG.net;
 const { textEngine, checkApiConfig, noMergedBatch, deeplxTargetLang, buildDeeplxRequest, parseDeeplxResponse, parseJsonPath, readJsonPath, parseCustomTemplate, buildCustomRequest, parseCustomResponse } = BG.engines;
 const { fetchImageAsDataUrl, callChatCompletion, readChatContent, streamTranslation, streamVisionTranslation, streamImmersiveBatch } = BG.chat;
 const { getAnnotateConfig, annotateAvailable, annotateMark, annotateRemove, annotateClear, annotateList, streamAnnotateBatch, annotateModelFor, setAnnotateWordlists } = BG.annotateMode;
-const { vocabToggle, vocabAdd, vocabAddSense, vocabAddContext, vocabRemoveSense, vocabReview, vocabUpgrade, vocabDelete, vocabClear, vocabReset } = BG.vocab;
+const { vocabToggle, vocabAdd, vocabAddSense, vocabAddContext, vocabRemoveSense, vocabReview, vocabUpgrade, vocabImport, vocabDelete, vocabClear, vocabReset } = BG.vocab;
 const { fromExtensionPage, fromTabScript, translate, generateStudyCard, handleStreamPort, STREAM_FLUSH_MS, streamStudyCard } = BG.ports;
 
 // ---- Messaging, Streaming Ports, Commands & Context Menu ----------------------------------
@@ -71,6 +71,7 @@ const MESSAGE_SENDERS = {
   BILI_VOCAB_REMOVE_SENSE: [fromTabScript],
   BILI_VOCAB_REVIEW: [fromExtensionPage],
   BILI_VOCAB_UPGRADE: [fromExtensionPage],
+  BILI_VOCAB_IMPORT: [fromExtensionPage],
   BILI_VOCAB_DELETE: [fromExtensionPage],
   BILI_VOCAB_CLEAR: [fromExtensionPage],
   BILI_VOCAB_RESET: [fromExtensionPage],
@@ -149,6 +150,7 @@ if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage)
       BILI_VOCAB_REMOVE_SENSE: () => vocabRemoveSense(msg),
       BILI_VOCAB_REVIEW: () => vocabReview(msg),
       BILI_VOCAB_UPGRADE: () => vocabUpgrade(msg),
+      BILI_VOCAB_IMPORT: () => vocabImport(msg),
       BILI_VOCAB_DELETE: () => vocabDelete(msg),
       BILI_VOCAB_CLEAR: () => vocabClear(),
       BILI_VOCAB_RESET: () => vocabReset()
