@@ -17,6 +17,7 @@ using BiliIndexTranslate.Core.Geometry;
 using BiliIndexTranslate.Core.Localization;
 using BiliIndexTranslate.Core.Study;
 using BiliIndexTranslate.Core.Translation;
+using BiliIndexTranslate.Core.Vocabulary;
 using BiliIndexTranslate.App.Localization;
 
 namespace BiliIndexTranslate.App.Popup;
@@ -686,14 +687,57 @@ public partial class StudyCardWindow : Window, IPopupSurface
         }
     }
 
-    /// <summary>The star: adds the word card being shown to the vocabulary book, or removes it.</summary>
+    /// <summary>
+    /// The star: a word that is not saved yet is saved with one click; a saved word opens a menu (remove one of its saved senses,
+    /// or save the card as another sense). Nothing is removed by the click on the star itself.
+    /// </summary>
     private void OnSaveCardClick(object sender, RoutedEventArgs e)
     {
         if (VocabularyActions is null || _deck is null || _deck.Cards.Count == 0) return;
         var card = _deck.Cards[Math.Clamp(_cardIndex, 0, _deck.Cards.Count - 1)];
         if (string.IsNullOrWhiteSpace(card.Term)) return;
-        FlashCaption(VocabularyActions.Message(VocabularyActions.ToggleWord(card, _deck)));
-        RefreshVocabularyStar();
+        var senses = VocabularyActions.SavedSenses(card, _deck);
+        if (senses.Count == 0)
+        {
+            FlashCaption(VocabularyActions.AddWord(card, _deck));
+            RefreshVocabularyStar();
+            return;
+        }
+        ShowSenseMenu(card, _deck, senses);
+    }
+
+    private void ShowSenseMenu(StudyCardItem card, StudyDeck deck, IReadOnlyList<VocabularyEntry> senses)
+    {
+        var actions = VocabularyActions!;
+        var menu = new ContextMenu { PlacementTarget = SaveCardButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var item in VocabularyStarMenu.Build(senses))
+        {
+            var row = new MenuItem();
+            if (item.Action == VocabularyStarMenuAction.RemoveSense)
+            {
+                var label = item.ContextCount > 0 ? item.MeaningLabel + " · " + Loc.T("Vocab_ContextCount", item.ContextCount) : item.MeaningLabel;
+                row.Header = Loc.T("Vocab_MenuRemove", label);
+                AutomationProperties.SetName(row, (string)row.Header);
+                var id = item.EntryId!;
+                row.Click += (_, _) =>
+                {
+                    FlashCaption(actions.RemoveSense(card, deck, id));
+                    RefreshVocabularyStar();
+                };
+            }
+            else
+            {
+                if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+                row.Header = Loc.T("Vocab_MenuNewSense");
+                row.Click += (_, _) =>
+                {
+                    FlashCaption(actions.AddSense(card, deck));
+                    RefreshVocabularyStar();
+                };
+            }
+            menu.Items.Add(row);
+        }
+        menu.IsOpen = true;
     }
 
     /// <summary>
@@ -706,7 +750,7 @@ public partial class StudyCardWindow : Window, IPopupSurface
         var saved = card is not null && VocabularyActions?.IsWordSaved(card, _deck!) == true;
         SaveCardButton.IsEnabled = card is not null && _deck is { IsStreaming: false };
         SaveCardButton.Content = saved ? "" : "";
-        var textKey = saved ? "Vocab_Remove" : "Vocab_Add";
+        var textKey = saved ? "Vocab_Options" : "Vocab_Add";
         Loc.Bind(SaveCardButton, FrameworkElement.ToolTipProperty, textKey);
         Loc.Bind(SaveCardButton, System.Windows.Automation.AutomationProperties.NameProperty, textKey);
         if (saved) SaveCardButton.Foreground = (Brush)FindResource("Popup.Accent");

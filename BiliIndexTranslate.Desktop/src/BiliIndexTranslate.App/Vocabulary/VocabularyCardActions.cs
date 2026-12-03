@@ -8,7 +8,8 @@ namespace BiliIndexTranslate.App.Vocabulary;
 /// <summary>
 /// What the two cards' stars do: build the entry from the original text and translation (or the study card) the card window
 /// holds, toggle it in the <see cref="VocabularyStore"/> and say what happened in the interface language. Nothing is ever saved
-/// except through <see cref="ToggleSentence"/> and <see cref="ToggleWord"/>, which only a click on a star calls.
+/// except through <see cref="ToggleSentence"/>, <see cref="AddWord"/>, <see cref="AddSense"/> and <see cref="RemoveSense"/>, which
+/// only a click on a star or on a row of its menu calls.
 /// </summary>
 internal sealed class VocabularyCardActions
 {
@@ -32,7 +33,7 @@ internal sealed class VocabularyCardActions
 
     public bool IsSentenceSaved(string? source) => !string.IsNullOrWhiteSpace(source) && _store.Contains(VocabularyKind.Sentence, source, TargetCode);
 
-    /// <summary>A word is saved when a compatible entry (same headword, source language known or equal) is in the book; this is what <see cref="ToggleWord"/> removes.</summary>
+    /// <summary>A word is saved when a compatible entry (same headword, source language known or equal) is in the book.</summary>
     public bool IsWordSaved(StudyCardItem card, StudyDeck deck)
         => !string.IsNullOrWhiteSpace(card.Term) && _store.FindHeadword(VocabularyKind.Word, card.Term, deck.SourceLanguage, TargetCode).Count > 0;
 
@@ -42,8 +43,37 @@ internal sealed class VocabularyCardActions
         return _store.Toggle(VocabularyEntry.ForSentence(source, translation, settings.SourceLanguage, settings.ResolvedTargetLanguage.Code));
     }
 
-    public VocabularyToggleResult ToggleWord(StudyCardItem card, StudyDeck deck)
-        => _store.Toggle(VocabularyEntry.ForStudyCard(card, deck, TargetCode));
+    /// <summary>The saved senses of this card's word (compatible headwords), newest first: what the star's menu lists.</summary>
+    public IReadOnlyList<VocabularyEntry> SavedSenses(StudyCardItem card, StudyDeck deck)
+        => string.IsNullOrWhiteSpace(card.Term) ? [] : _store.FindHeadword(VocabularyKind.Word, card.Term, deck.SourceLanguage, TargetCode);
+
+    /// <summary>The star on a word that is not saved yet: saves it once.</summary>
+    public string AddWord(StudyCardItem card, StudyDeck deck)
+        => Message(_store.AddWord(VocabularyEntry.ForStudyCard(card, deck, TargetCode)).Result);
+
+    /// <summary>"Save as a new meaning" in the menu.</summary>
+    public string AddSense(StudyCardItem card, StudyDeck deck)
+        => Message(_store.AddSense(VocabularyEntry.ForStudyCard(card, deck, TargetCode)).Result);
+
+    /// <summary>
+    /// "Remove" on one row of the menu: deletes that one entry, and only when it is still a saved sense of this card's word
+    /// (anything else is refused and nothing is deleted).
+    /// </summary>
+    public string RemoveSense(StudyCardItem card, StudyDeck deck, string id)
+    {
+        if (_store.IsReadOnly) return Message(VocabularyAddResult.ReadOnly);
+        if (!SavedSenses(card, deck).Any(e => string.Equals(e.Id, id, StringComparison.Ordinal))) return Message(VocabularyAddResult.Invalid);
+        return _store.Remove(id) ? Loc.T("Vocab_Removed") : Message(VocabularyAddResult.SaveFailed);
+    }
+
+    public string Message(VocabularyAddResult result) => result switch
+    {
+        VocabularyAddResult.Added => Loc.T("Vocab_Added"),
+        VocabularyAddResult.Exists => Loc.T("Vocab_Exists"),
+        VocabularyAddResult.Full => Loc.T("Vocab_Full", VocabularyStore.MaxEntries),
+        VocabularyAddResult.ReadOnly => Loc.T(_store.ReadOnlyReason == VocabularyReadOnlyReason.Unreadable ? "Vocab_UnreadableFlash" : "Vocab_ReadOnlyFlash"),
+        _ => Loc.T("Vocab_SaveFailed"),
+    };
 
     /// <summary>The caption shown after a click on a star.</summary>
     public string Message(VocabularyToggleResult result) => result switch
@@ -51,6 +81,7 @@ internal sealed class VocabularyCardActions
         VocabularyToggleResult.Added => Loc.T("Vocab_Added"),
         VocabularyToggleResult.Removed => Loc.T("Vocab_Removed"),
         VocabularyToggleResult.ReadOnly => Loc.T(_store.ReadOnlyReason == VocabularyReadOnlyReason.Unreadable ? "Vocab_UnreadableFlash" : "Vocab_ReadOnlyFlash"),
+        VocabularyToggleResult.Full => Loc.T("Vocab_Full", VocabularyStore.MaxEntries),
         _ => Loc.T("Vocab_SaveFailed"),
     };
 }
