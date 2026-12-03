@@ -465,3 +465,73 @@ test("备份原数据并重新开始: 只在读不懂时出现; 先确认, 取�
   assert.equal(yes.$("status").textContent, "读不懂的数据已备份为 " + backups[0] + "，生词本从空白开始。");
 });
 
+
+// ---- 原句和复习次数 -------------------------------------------------------------------------------------------
+
+const ctxOf = (text, word, evidence = []) => {
+  const start = text.indexOf(word);
+  return { text, start, end: start + word.length, evidence, addedAt: "2026-04-01T00:00:00.000Z" };
+};
+const withSenses = () => [
+  entry("word", "key", {
+    id: "key-1",
+    addedAt: "2026-05-02T00:00:00.000Z",
+    meaning: "钥匙",
+    contexts: [ctxOf("She unlocked the door with her key.", "key", ["unlocked the door"]), ctxOf("Keys on the table.", "Keys")],
+    review: { right: 3, wrong: 1, lastAt: "2026-05-03T00:00:00.000Z" }
+  }),
+  entry("word", "key", { id: "key-2", addedAt: "2026-05-01T00:00:00.000Z", meaning: "关键的", contexts: [] })
+];
+
+test("详情: 原句列表 (选中的词加粗, 线索短语高亮) 和复习次数; 没有原句和复习就不显示这两项", async () => {
+  const p = await openPage({ stored: V.makeStore(withSenses()) });
+  const detail = p.$("detailBody");
+  assert.ok(detail.textContent.includes("原句"));
+  assert.ok(detail.textContent.includes("She unlocked the door with her key."));
+  assert.ok(detail.textContent.includes("Keys on the table."));
+  assert.deepEqual(detail.querySelectorAll("b").map((b) => b.textContent), ["key", "Keys"]);
+  assert.deepEqual(detail.querySelectorAll("mark").map((m) => m.textContent), ["unlocked the door"]);
+  assert.ok(detail.textContent.includes("复习"));
+  assert.ok(detail.textContent.includes("对 3 次，错 1 次"));
+
+  p.items()[1].children[1].click(); // 另一个义项: 没有原句, 没有复习
+  const bare = p.$("detailBody");
+  assert.ok(bare.textContent.includes("关键的"));
+  assert.equal(bare.querySelectorAll("b").length, 0);
+  assert.ok(!bare.textContent.includes("原句") && !bare.textContent.includes("复习"));
+});
+
+test("详情: 线索和选中词重叠时两种样式都有; 下标越界或线索找不到就不加粗 / 不高亮, 原文照样显示", async () => {
+  const text = "She unlocked the door with her key.";
+  const entries = [
+    entry("word", "key", {
+      id: "k1",
+      addedAt: "2026-05-01T00:00:00.000Z",
+      meaning: "钥匙",
+      contexts: [
+        { text, start: 4, end: 20, evidence: ["unlocked the door"], addedAt: "2026-04-01T00:00:00.000Z" }, // 重叠
+        { text, start: 99, end: 120, evidence: ["no such phrase"], addedAt: "2026-04-01T00:00:00.000Z" }, // 越界, 线索找不到
+        { text: "<b>x</b> & y", start: 3, end: 4, evidence: [], addedAt: "2026-04-01T00:00:00.000Z" }
+      ]
+    })
+  ];
+  const p = await openPage({ stored: V.makeStore(entries) });
+  const lines = p.$("detailBody").querySelectorAll(".ctx");
+  assert.equal(lines.length, 3);
+  assert.equal(lines[0].textContent, text, "分段后拼起来还是原文");
+  assert.equal(lines[0].querySelectorAll("b").map((b) => b.textContent).join(""), text.slice(4, 20));
+  assert.equal(lines[0].querySelectorAll("mark").map((m) => m.textContent).join(""), "unlocked the door");
+  assert.equal(lines[1].textContent, text);
+  assert.equal(lines[1].querySelectorAll("b").length, 0);
+  assert.equal(lines[1].querySelectorAll("mark").length, 0);
+  assert.equal(lines[2].textContent, "<b>x</b> & y", "原句里的标记当普通文字");
+  assert.equal(lines[2].querySelectorAll("b").map((b) => b.textContent).join(""), "x", "下标 3..4 是 x");
+});
+
+test("列表: 同一个词的几个义项各占一行, 用释义和原句数区分", async () => {
+  const p = await openPage({ stored: V.makeStore(withSenses()) });
+  assert.equal(p.items().length, 2);
+  const [first, second] = [p.itemText(p.items()[0]), p.itemText(p.items()[1])];
+  assert.ok(first.includes("key") && first.includes("钥匙") && first.includes("原句 2 句"));
+  assert.ok(second.includes("key") && second.includes("关键的") && !second.includes("原句"));
+});

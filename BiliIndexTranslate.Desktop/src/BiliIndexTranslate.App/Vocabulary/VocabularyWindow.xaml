@@ -161,6 +161,14 @@
               <TextBlock x:Name="ExampleTargetLabel" Text="{loc:Tr Vocab_DetailExampleTranslation}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
               <TextBlock x:Name="DetailExampleTarget" TextWrapping="Wrap" />
             </StackPanel>
+            <StackPanel x:Name="ContextsRow" Margin="0,8,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="ContextsLabel" Text="{loc:Tr Vocab_DetailContexts}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
+              <StackPanel x:Name="DetailContexts" />
+            </StackPanel>
+            <StackPanel x:Name="ReviewRow" Margin="0,8,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="ReviewLabel" Text="{loc:Tr Vocab_DetailReview}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
+              <TextBlock x:Name="DetailReview" TextWrapping="Wrap" />
+            </StackPanel>
             <StackPanel x:Name="LanguagesRow" Margin="0,8,0,0" Visibility="Collapsed">
               <TextBlock x:Name="LanguagesLabel" Text="{loc:Tr Vocab_DetailLanguages}" FontSize="11" Foreground="{DynamicResource Ui.TextSecondary}" />
               <TextBlock x:Name="DetailLanguages" TextWrapping="Wrap" />

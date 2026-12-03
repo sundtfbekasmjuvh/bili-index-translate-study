@@ -1244,3 +1244,54 @@ html[data-bit-theme="dark"] #bili-index-translate-panel .bit-vision-src {
 }
 
 
+
+/* ---- Vocabulary star menu (in the panel's flow, under the row that holds the star) ---- */
+
+#bili-index-translate-panel .bit-vocab-menu,
+#bili-index-study-panel .bit-vocab-menu {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 2px;
+  padding: 4px;
+  background: var(--bit-surface);
+  border: 1px solid var(--bit-border);
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+#bili-index-translate-panel .bit-vocab-menu-sense,
+#bili-index-study-panel .bit-vocab-menu-sense {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--bit-border);
+}
+
+#bili-index-translate-panel .bit-vocab-menu-label,
+#bili-index-study-panel .bit-vocab-menu-label {
+  padding: 2px 8px;
+  color: var(--bit-ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+#bili-index-translate-panel .bit-vocab-menu-item,
+#bili-index-study-panel .bit-vocab-menu-item {
+  all: unset;
+  box-sizing: border-box;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--bit-ink);
+  cursor: pointer;
+}
+
+#bili-index-translate-panel .bit-vocab-menu-item:hover,
+#bili-index-study-panel .bit-vocab-menu-item:hover,
+#bili-index-translate-panel .bit-vocab-menu-item:focus-visible,
+#bili-index-study-panel .bit-vocab-menu-item:focus-visible {
+  background: var(--bit-pill-hover);
+  outline: 2px solid var(--bit-ink-secondary);
+  outline-offset: -2px;
+}

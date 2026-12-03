@@ -4,7 +4,9 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using BiliIndexTranslate.App.Localization;
 using BiliIndexTranslate.App.Popup;
 using BiliIndexTranslate.Core.Diagnostics;
@@ -20,7 +22,10 @@ internal sealed class VocabularyRow
     {
         Entry = entry;
         Text = VocabularyEntry.NormalizeText(entry.Text);
-        Preview = VocabularyEntry.NormalizeText(entry.Kind == VocabularyKind.Word ? entry.Meaning : entry.Translation);
+        // The meaning tells apart the several senses saved for one word; the sentence count says what each one has.
+        var preview = VocabularyEntry.NormalizeText(entry.Kind == VocabularyKind.Word ? entry.Meaning : entry.Translation);
+        var contexts = entry.Contexts?.Count ?? 0;
+        Preview = contexts > 0 ? (preview.Length > 0 ? preview + " · " : string.Empty) + Loc.T("Vocab_ContextCount", contexts) : preview;
         KindLabel = Loc.T(entry.Kind == VocabularyKind.Word ? "Vocab_KindWord" : "Vocab_KindSentence");
         AddedLabel = entry.AddedAt.ToLocalTime().ToString("d", CultureInfo.CurrentCulture);
     }
@@ -162,9 +167,31 @@ public partial class VocabularyWindow : Window
         SetField(CollocationsRow, DetailCollocations, "Vocab_DetailCollocations", d.Collocations);
         SetField(ExampleRow, DetailExampleSource, "Vocab_DetailExample", d.ExampleSource);
         SetField(ExampleTargetRow, DetailExampleTarget, "Vocab_DetailExampleTranslation", d.ExampleTarget);
+        ShowContexts(d);
+        SetField(ReviewRow, DetailReview, "Vocab_DetailReview", d.HasReview ? Loc.T("Vocab_ReviewCount", d.ReviewRight, d.ReviewWrong) : string.Empty);
         SetField(LanguagesRow, DetailLanguages, "Vocab_DetailLanguages", LanguagesText(d));
         SetField(AddedRow, DetailAdded, "Vocab_DetailAdded", entry.AddedAt.ToLocalTime().ToString("f", CultureInfo.CurrentCulture));
         DetailScroll.ScrollToTop();
+    }
+
+    /// <summary>One line per saved sentence; the chosen word is bold and the clue phrases are highlighted (Runs, so the text is never parsed).</summary>
+    private void ShowContexts(VocabularyDetails d)
+    {
+        DetailContexts.Children.Clear();
+        ContextsRow.Visibility = d.Contexts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var line in d.Contexts)
+        {
+            var block = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
+            foreach (var segment in line.Segments)
+            {
+                var run = new Run(segment.Text);
+                if (segment.Bold) run.FontWeight = FontWeights.Bold;
+                if (segment.Highlight) run.Background = new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xC8, 0x3D));
+                block.Inlines.Add(run);
+            }
+            AutomationProperties.SetName(block, Loc.T("Vocab_DetailContexts") + ": " + line.Text);
+            DetailContexts.Children.Add(block);
+        }
     }
 
     /// <summary>Fills one field and hides its row when there is no text. The value reads as "label: text" to a screen reader.</summary>

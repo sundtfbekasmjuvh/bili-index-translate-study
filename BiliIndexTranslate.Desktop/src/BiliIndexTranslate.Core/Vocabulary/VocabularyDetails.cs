@@ -28,6 +28,15 @@ public sealed record VocabularyDetails
     public string SourceLanguage { get; init; } = string.Empty;
     public string TargetLanguage { get; init; } = string.Empty;
 
+    /// <summary>The saved sentences of the entry (empty for a sentence or a word met nowhere), each cut into pieces to show.</summary>
+    public IReadOnlyList<VocabularyContextLine> Contexts { get; init; } = [];
+
+    /// <summary>Whether the entry was ever reviewed (right + wrong &gt; 0): with none, the review line is not shown.</summary>
+    public bool HasReview { get; init; }
+
+    public int ReviewRight { get; init; }
+    public int ReviewWrong { get; init; }
+
     public static VocabularyDetails For(VocabularyEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -49,6 +58,10 @@ public sealed record VocabularyDetails
             ExampleTarget = Clean(entry.ExampleTarget),
             SourceLanguage = Clean(entry.SourceLanguage),
             TargetLanguage = Clean(entry.TargetLanguage),
+            Contexts = (entry.Contexts ?? []).Where(c => !string.IsNullOrEmpty(c?.Text)).Select(VocabularyContextLine.For).ToArray(),
+            HasReview = entry.Review is { } r && (long)r.Right + r.Wrong > 0,
+            ReviewRight = entry.Review?.Right ?? 0,
+            ReviewWrong = entry.Review?.Wrong ?? 0,
         };
     }
 

@@ -131,6 +131,22 @@ function vocabAddContext(msg) {
   });
 }
 
+// From a page's star menu: removes one saved sense. Only that one entry goes, and only when it is a word of the
+// same headword as the card the reader clicked on (a page cannot use this to delete anything else).
+function vocabRemoveSense(msg) {
+  const draft = V.sanitizeDraft(msg && msg.entry);
+  if (!draft || draft.kind !== "word" || typeof msg.id !== "string" || msg.id === "") return Promise.resolve({ ok: false, reason: "invalid" });
+  return updateVocabulary((entries) => {
+    const target = entries.find((e) => e.id === msg.id);
+    if (!target) return { result: { ok: false, reason: "missing" } };
+    const same = V.findHeadword(entries, draft.kind, draft.text, draft.sourceLanguage, draft.targetLanguage);
+    if (!same.includes(target)) return { result: { ok: false, reason: "invalid" } };
+    const out = V.removeIds(entries, [msg.id]);
+    if (out.removed !== 1) return { result: { ok: false, reason: "missing" } };
+    return { entries: out.entries, result: { ok: true, action: "removed", count: out.entries.length } };
+  });
+}
+
 // From the vocabulary page (the offline review): counts one answer on one entry.
 function vocabReview(msg) {
   if (!msg || typeof msg.id !== "string" || msg.id === "" || typeof msg.correct !== "boolean") return Promise.resolve({ ok: false, reason: "invalid" });
@@ -197,7 +213,7 @@ function vocabIdle() {
   return writeChain;
 }
 
-const api = { vocabToggle, vocabAdd, vocabAddSense, vocabAddContext, vocabReview, vocabUpgrade, vocabDelete, vocabClear, vocabReset, vocabIdle };
+const api = { vocabToggle, vocabAdd, vocabAddSense, vocabAddContext, vocabRemoveSense, vocabReview, vocabUpgrade, vocabDelete, vocabClear, vocabReset, vocabIdle };
 if (isNode) module.exports = api;
 else (root.BiliBg = root.BiliBg || {}).vocab = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

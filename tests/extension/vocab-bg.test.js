@@ -387,7 +387,7 @@ test("右键菜单: 有 \"打开生词本\", 标题跟随界面语言, 点击打
 
 test("bg/vocab.js 导出写入函数, 不直接碰 chrome.storage.sync", async () => {
   assert.deepEqual(Object.keys(vocabBg).sort(), [
-    "vocabAdd", "vocabAddContext", "vocabAddSense", "vocabClear", "vocabDelete", "vocabIdle", "vocabReset", "vocabReview", "vocabToggle", "vocabUpgrade"
+    "vocabAdd", "vocabAddContext", "vocabAddSense", "vocabClear", "vocabDelete", "vocabIdle", "vocabRemoveSense", "vocabReset", "vocabReview", "vocabToggle", "vocabUpgrade"
   ]);
   reset();
   await toggle(sentence("sync check"));
@@ -698,6 +698,7 @@ test("新消息的来源: 加词, 加义项, 加原句只接受标签页脚本; 
     [{ type: "BILI_VOCAB_ADD", entry: wordDraft("x") }, [EXT_PAGE, foreignPage, foreignTab, undefined]],
     [{ type: "BILI_VOCAB_ADD_SENSE", entry: wordDraft("x") }, [EXT_PAGE, foreignPage, foreignTab, undefined]],
     [{ type: "BILI_VOCAB_ADD_CONTEXT", id, context: CONTEXT }, [EXT_PAGE, foreignPage, foreignTab, undefined]],
+    [{ type: "BILI_VOCAB_REMOVE_SENSE", id, entry: wordDraft("key") }, [EXT_PAGE, foreignPage, foreignTab, undefined]],
     [{ type: "BILI_VOCAB_REVIEW", id, correct: true }, [tab(5), foreignPage, foreignTab, undefined]],
     [{ type: "BILI_VOCAB_UPGRADE", skipSnapshot: true }, [tab(5), foreignPage, foreignTab, undefined]]
   ];
@@ -713,4 +714,56 @@ test("新消息的来源: 加词, 加义项, 加原句只接受标签页脚本; 
   assert.equal(setCalls, 0);
   assert.equal(stored().entries.length, 1);
   assert.equal(stored().entries[0].contexts.length, 0);
+});
+
+const removeSense = (id, entry, sender = tab(5)) => send({ type: "BILI_VOCAB_REMOVE_SENSE", id, entry }, sender);
+
+test("BILI_VOCAB_REMOVE_SENSE: 只删和卡片词头相容的那一条; 别的词、句子、不相容的来源语言 invalid; id 不存在 missing", async () => {
+  reset();
+  const a = await add(wordDraft("key", { meaning: "钥匙" }));
+  const b = await addSense(wordDraft("key", { meaning: "关键的" }));
+  const other = await add(wordDraft("door"));
+  const german = await add(wordDraft("key", { sourceLanguage: "de" }));
+  const sent1 = await toggle(sentence("key"));
+  assert.equal(stored().entries.length, 5);
+  const idOfSentence = stored().entries.find((e) => e.kind === "sentence").id;
+  setCalls = 0;
+
+  // 别的词、别语言的同形词、句子: 一概不删
+  for (const id of [other.id, german.id, idOfSentence]) {
+    assert.deepEqual(await removeSense(id, wordDraft("key")), { ok: false, reason: "invalid" });
+  }
+  assert.deepEqual(await removeSense("no-such-id", wordDraft("key")), { ok: false, reason: "missing" });
+  assert.deepEqual(await removeSense(a.id, V.forSentence("key", "x", "en", "中文")), { ok: false, reason: "invalid" });
+  assert.deepEqual(await removeSense("", wordDraft("key")), { ok: false, reason: "invalid" });
+  assert.deepEqual(await removeSense(a.id, undefined), { ok: false, reason: "invalid" });
+  assert.equal(setCalls, 0, "refusals write nothing");
+  assert.equal(stored().entries.length, 5);
+
+  // 相容的: 只删点的这一条, 另一个义项还在
+  assert.deepEqual(await removeSense(a.id, wordDraft("KEY", { sourceLanguage: "" })), { ok: true, action: "removed", count: 4 });
+  assert.equal(stored().entries.some((e) => e.id === a.id), false);
+  assert.equal(stored().entries.some((e) => e.id === b.id), true);
+  assert.equal(stored().entries.length, 4);
+  assert.equal(sent1.ok, true);
+});
+
+test("BILI_VOCAB_REMOVE_SENSE 走同一个串行队列, 拒绝更高版本和读不懂的数据", async () => {
+  reset();
+  const a = await add(wordDraft("key", { meaning: "钥匙" }));
+  const b = await addSense(wordDraft("key", { meaning: "关键的" }));
+  const [r1, r2, r3] = await Promise.all([
+    removeSense(a.id, wordDraft("key")),
+    addSense(wordDraft("key", { meaning: "第三个" })),
+    removeSense(b.id, wordDraft("key"))
+  ]);
+  assert.deepEqual([r1.ok, r2.ok, r3.ok], [true, true, true]);
+  assert.deepEqual(stored().entries.map((e) => e.meaning), ["第三个"], "并发的写入没有互相覆盖");
+
+  const newer = { schemaVersion: 3, entries: [] };
+  reset(newer);
+  assert.deepEqual(await removeSense("x", wordDraft("key")), { ok: false, reason: "readOnly" });
+  reset("garbage");
+  assert.deepEqual(await removeSense("x", wordDraft("key")), { ok: false, reason: "unreadable" });
+  assert.equal(setCalls, 0);
 });
