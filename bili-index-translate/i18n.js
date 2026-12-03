@@ -205,6 +205,10 @@
 
       "opt.ruleOne": "1 rule",
       "opt.ruleMany": "{0} rules",
+      "opt.previewNone": "No rule hit.",
+      "opt.previewHits": "{0} hit: {1}",
+      "opt.previewHitsMany": "{0} hits: {1}",
+      "opt.previewSep": "; ",
       "opt.presetLoaded": "Preset loaded: {0}. Check the URL, enter your API key, then press Save & test.",
       "opt.mismatchOpenAiRoot":
         "This URL looks like an OpenAI-compatible root. The DeepLX format needs the full translate URL (it usually ends in /translate).",
@@ -441,6 +445,10 @@
 
       "opt.ruleOne": "1 条规则",
       "opt.ruleMany": "{0} 条规则",
+      "opt.previewNone": "没有命中",
+      "opt.previewHits": "命中 {0} 条：{1}",
+      "opt.previewHitsMany": "命中 {0} 条：{1}",
+      "opt.previewSep": "；",
       "opt.presetLoaded": "已载入预设：{0}。请核对地址，填写 API Key，然后点「保存并测试」。",
       "opt.mismatchOpenAiRoot": "这个地址像是 OpenAI 兼容接口的根地址。DeepLX 格式需要完整的翻译地址（通常以 /translate 结尾）。",
       "opt.mismatchApiKey": "地址里含有 {apiKey}，OpenAI 兼容格式不会填充它。请改选 DeepLX 兼容或自定义 JSON 接口，或者去掉这个占位符。",
@@ -544,7 +552,9 @@
       "glossary.placeholder":
         "# 每行一条规则（每次请求只注入命中的术语）：\nSovereign Scheduler => 主权调度器\nContext Engineering -> 上下文工程\nFlash-Attention\nPyTorch",
       "glossary.help":
-        "格式：<code>Source =&gt; Target</code>（也可用 <code>-&gt;</code> / <code>=</code>）指定译名；只写一个词（如 <code>Flash-Attention</code>）表示免译锁定。行内 <code>`code`</code> 会自动保护。",
+        "格式：<code>Source =&gt; Target</code>（也可用 <code>-&gt;</code> / <code>=</code>）指定译名；只写一个词（如 <code>Flash-Attention</code>）表示免译锁定。英文等用空格分词的文字按整词匹配（自动包括复数和 <code>'s</code>）：<code>key</code> 不会命中 keyboard。想匹配词的一部分，在那一侧加 <code>*</code>：<code>config*</code> 命中 configuration，<code>*ware</code> 命中 firmware。中日韩文照旧按片段匹配。行内 <code>`code`</code> 会自动保护。",
+      "glossary.tryLabel": "试一句",
+      "glossary.tryPlaceholder": "输入一句话，看会命中哪些规则",
       "annotate.title": "只注释生词",
       "annotate.enable": "开启“只注释生词”（用于 Alt+A 页面）",
       "annotate.privacy":

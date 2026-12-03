@@ -111,21 +111,32 @@ function isHttpUrl(url) {
   }
 }
 
+// Rules as the translator sees them: comments, empty lines and duplicates (after removing "*") are not counted.
 function countGlossaryRules(raw) {
-  const seen = new Set();
-  for (const rawLine of String(raw || "").split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#") || line.startsWith("//")) continue;
-    const m = /^(.*?)\s*(?:=>|->|→|\t|=)\s*(.+)$/.exec(line);
-    const src = (m ? m[1] : line).trim().toLowerCase();
-    if (src) seen.add(src);
+  return BiliGlossary.parseGlossary(raw).length;
+}
+
+// The "Try a sentence" line: which rules the typed sentence would hit, by the same matcher the translator uses.
+function syncGlossaryPreview() {
+  const out = $("glossaryPreview");
+  const text = $("glossaryTry").value;
+  if (!text.trim() || $("glossaryTry").disabled) {
+    out.textContent = "";
+    return;
   }
-  return seen.size;
+  const hits = BiliGlossary.matchGlossaryHits($("glossary").value, text);
+  if (hits.length === 0) {
+    out.textContent = tr("opt.previewNone");
+    return;
+  }
+  const list = hits.map((h) => (h.source === h.target ? h.source : h.source + " \u2192 " + h.target)).join(tr("opt.previewSep"));
+  out.textContent = tr(hits.length === 1 ? "opt.previewHits" : "opt.previewHitsMany", hits.length, list);
 }
 
 function syncGlossaryBadge() {
   const n = countGlossaryRules($("glossary").value);
   $("glossaryCount").textContent = n === 1 ? tr("opt.ruleOne") : tr("opt.ruleMany", n);
+  syncGlossaryPreview();
 }
 
 // ---- Annotate hard words only ----------------------------------------------------------------
@@ -380,7 +391,8 @@ function normalizeApiType(value) {
 // The model choices and the glossary only apply to chat models; the text-only formats ignore them.
 function syncApiTypeUi() {
   const type = $("apiType").value;
-  for (const id of ["model", "immersiveModel", "visionModel", "glossary"]) $(id).disabled = type !== "openai";
+  for (const id of ["model", "immersiveModel", "visionModel", "glossary", "glossaryTry"]) $(id).disabled = type !== "openai";
+  syncGlossaryPreview();
   $("customFields").hidden = type !== "custom";
   $("customBody").disabled = $("customMethod").value === "GET";
   $("base").placeholder =
@@ -565,6 +577,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   fillForm(syncCfg, localCfg);
 
   $("glossary").addEventListener("input", syncGlossaryBadge);
+  $("glossaryTry").addEventListener("input", syncGlossaryPreview);
   $("apiType").addEventListener("change", syncApiTypeUi);
   // Shows the page in the chosen language at once; like every other field it is stored by Save.
   $("uiLang").addEventListener("change", () => applyPageLanguage($("uiLang").value));

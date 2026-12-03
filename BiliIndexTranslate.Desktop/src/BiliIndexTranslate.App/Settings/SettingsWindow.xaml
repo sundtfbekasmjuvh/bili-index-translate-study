@@ -197,7 +197,10 @@
         <!-- Glossary & No-Translate -->
         <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupGlossary}" />
         <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_GlossaryHelp}" Margin="0,0,0,4" />
-        <TextBox x:Name="GlossaryBox" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Height="84" FontFamily="Consolas" FontSize="12" />
+        <TextBox x:Name="GlossaryBox" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Height="84" FontFamily="Consolas" FontSize="12" TextChanged="OnGlossaryTextChanged" />
+        <TextBlock x:Name="GlossaryTryLabel" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_GlossaryTryLabel}" Margin="0,8,0,2" />
+        <TextBox x:Name="GlossaryTryBox" TextChanged="OnGlossaryTextChanged" AutomationProperties.LabeledBy="{Binding ElementName=GlossaryTryLabel}" />
+        <TextBlock x:Name="GlossaryTryResult" Style="{StaticResource HintText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
 
         <!-- Applications -->
         <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupApps}" />

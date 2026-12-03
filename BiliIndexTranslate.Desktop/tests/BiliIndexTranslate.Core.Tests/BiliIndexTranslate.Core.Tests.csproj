@@ -18,6 +18,10 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <!-- The glossary cases shared with the extension (tests/extension/glossary.test.js runs the same file). -->
+    <None Include="..\..\..\tests\shared\glossary-cases.json" Link="shared\glossary-cases.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\BiliIndexTranslate.Core\BiliIndexTranslate.Core.csproj" />
   </ItemGroup>
 </Project>

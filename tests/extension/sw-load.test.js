@@ -75,7 +75,7 @@ test("background.js 作为 service worker 执行: 同步加载全部 bg/*.js 并
     [...modules].sort(),
     "every bg/*.js is loaded by importScripts, and nothing else"
   );
-  assert.deepEqual(sw.scripts.slice(0, 4), ["i18n.js", "speech.js", "annotate.js", "vocab.js"], "i18n.js, speech.js, annotate.js and vocab.js come before the bg modules");
+  assert.deepEqual(sw.scripts.slice(0, 5), ["i18n.js", "speech.js", "annotate.js", "vocab.js", "glossary.js"], "i18n.js, speech.js, annotate.js, vocab.js and glossary.js come before the bg modules");
 
   assert.deepEqual(
     [...sw.registered].sort(),

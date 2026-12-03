@@ -294,7 +294,10 @@
           <span class="badge" id="glossaryCount">0 rules</span>
         </label>
         <textarea id="glossary" spellcheck="false" data-i18n-placeholder="glossary.placeholder" placeholder="# One rule per line (only matched terms are dynamically injected per request):&#10;Sovereign Scheduler => 主权调度器&#10;Context Engineering -> 上下文工程&#10;Flash-Attention&#10;PyTorch"></textarea>
-        <small data-i18n="glossary.help">Format: <code>Source =&gt; Target</code> (or <code>-&gt;</code> / <code>=</code>) forces terminology; writing a single term like <code>Flash-Attention</code> locks it unchanged. Inline <code>`code`</code> is protected automatically.</small>
+        <small data-i18n="glossary.help">Format: <code>Source =&gt; Target</code> (or <code>-&gt;</code> / <code>=</code>) forces terminology; writing a single term like <code>Flash-Attention</code> locks it unchanged. English and other space-separated text matches whole words (plurals and <code>'s</code> included): <code>key</code> does not hit keyboard. To match part of a word, add <code>*</code> on that side: <code>config*</code> hits configuration, <code>*ware</code> hits firmware. Chinese, Japanese and Korean match as fragments, as before. Inline <code>`code`</code> is protected automatically.</small>
+        <label for="glossaryTry" data-i18n="glossary.tryLabel">Try a sentence</label>
+        <input id="glossaryTry" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="glossary.tryPlaceholder" placeholder="Type a sentence to see which rules hit">
+        <small id="glossaryPreview" aria-live="polite"></small>
 
         <section class="annotate" aria-labelledby="annotateTitle">
           <h2 id="annotateTitle" data-i18n="annotate.title">Annotate hard words only</h2>
@@ -353,6 +356,7 @@
 
   <script src="i18n.js"></script>
   <script src="speech.js"></script>
+  <script src="glossary.js"></script>
   <script src="options.js"></script>
 </body>
 </html>
