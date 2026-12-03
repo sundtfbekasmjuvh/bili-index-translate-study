@@ -264,7 +264,7 @@ public class VocabularyStoreTests
 
         var text = File.ReadAllText(path);
         var root = JsonNode.Parse(text)!.AsObject();
-        Assert.Equal(1, (int)root["schemaVersion"]!);
+        Assert.Equal(2, (int)root["schemaVersion"]!);
         var entry = root["entries"]!.AsArray().Single()!.AsObject();
         Assert.Equal("sentence", (string)entry["kind"]!);
         Assert.Equal("hello", (string)entry["text"]!);
@@ -355,7 +355,7 @@ public class VocabularyStoreTests
         Directory.CreateDirectory(dir.Path);
         const string json = """
             {
-              "schemaVersion": 2,
+              "schemaVersion": 3,
               "futureField": { "a": 1 },
               "entries": [
                 { "id": "aaa", "kind": "word", "text": "tree", "meaning": "a plant", "targetLanguage": "zh-Hans", "addedAt": "2026-11-01T00:00:00+00:00", "newThing": 5 },
