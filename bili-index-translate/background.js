@@ -41,7 +41,7 @@ const BG =
     : (importScripts("bg/core.js", "bg/prompts.js", "bg/cards.js", "bg/net.js", "bg/engines.js", "bg/chat.js", "bg/annotate-mode.js", "bg/vocab.js", "bg/ports.js"), globalThis.BiliBg);
 
 const { getSettings, DEFAULTS, migrateKeyToLocal, volatileTranslateCache, volatileStudyCache, volatileVisionCache, volatileAnnotateCache, MENUS, tr, menuTitles, fillMissingSyncDefaults, MENU_IMMERSIVE_ID, MENU_IMAGE_ID, MENU_ID, MENU_STUDY_ID, MENU_VOCAB_ID, isIndexModelOrHost, resolveStudyModel, resolveVisionModel, RETRY_POLICY, ANNOTATE_DEFAULTS, getUiLang, setUiLang } = BG.core;
-const { stripThink, parseGlossary, matchGlossaryHits, hasInlineBacktickCode, buildTranslateMessages, buildVisionTranslateMessages, parseVisionDualOutput, buildImmersiveBatchMessages, parseAnchoredSegments, studySystemPrompt, buildStudyUserPrompt, buildStudyMessages, attachIndexTemplateKwargs, resetGlossaryCache } = BG.prompts;
+const { stripThink, parseGlossary, matchGlossaryHits, hasInlineBacktickCode, buildTranslateMessages, buildVisionTranslateMessages, parseVisionDualOutput, buildImmersiveBatchMessages, parseAnchoredSegments, studySystemPrompt, buildStudyUserPrompt, buildStudyMessages, cleanStudyContext, studyContextKey, attachIndexTemplateKwargs, resetGlossaryCache } = BG.prompts;
 const { repairStudyJson, parseStudyCardJson, extractPartialStudyDeck, inferSourceLang } = BG.cards;
 const { contentScriptFiles } = BG.core;
 const { ensureDirectRule, directHeaderRule, installDirectRule } = BG.net;
@@ -98,7 +98,7 @@ if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage)
     }
 
     if (msg.type === "BILI_STUDY_CARD") {
-      generateStudyCard(msg.text, msg.modelOverride)
+      generateStudyCard(msg.text, msg.modelOverride, msg.context)
         .then(sendResponse)
         .catch((err) => {
           sendResponse({ ok: false, status: 0, body: String((err && err.message) || err) });
@@ -345,6 +345,8 @@ if (typeof module !== "undefined" && module.exports) {
     studySystemPrompt,
     buildStudyUserPrompt,
     buildStudyMessages,
+    cleanStudyContext,
+    studyContextKey,
     attachIndexTemplateKwargs,
     repairStudyJson,
     parseStudyCardJson,

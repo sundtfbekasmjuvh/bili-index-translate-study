@@ -231,7 +231,7 @@ function resolveVisionModel(configuredVisionModel, modelOverride) {
 function contentScriptFiles(manifest) {
   const entry = ((manifest && manifest.content_scripts) || [])[0] || {};
   return {
-    js: Array.isArray(entry.js) && entry.js.length ? entry.js.slice() : ["i18n.js", "speech.js", "vocab.js", "content/snip.js", "content/immersive.js", "content/vocab-star.js", "content.js"],
+    js: Array.isArray(entry.js) && entry.js.length ? entry.js.slice() : ["i18n.js", "speech.js", "vocab.js", "content/snip.js", "content/immersive.js", "content/vocab-star.js", "content/sentence.js", "content.js"],
     css: Array.isArray(entry.css) && entry.css.length ? entry.css.slice() : ["content.css"]
   };
 }

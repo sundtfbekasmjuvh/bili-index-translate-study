@@ -292,7 +292,11 @@
       "vocab.copyExportLabel": "Export the copy {0} as a file",
       "vocab.copyExported": "Exported the copy ({0} entries) as {1}.",
       "vocab.copyExportedRaw": "Exported the copy as {0}. It holds the raw data as it was stored; it cannot be imported as a backup.",
-      "vocab.copiesFailed": "Could not read the copies of old data from storage."
+      "vocab.copiesFailed": "Could not read the copies of old data from storage.",
+      "panel.contextStudy": "Meaning in this sentence",
+      "panel.contextStudyTitle": "Open a Study Card for this word as it is used in its sentence. The whole sentence is sent to the model.",
+      "study.contextWillSend": "The whole sentence will be sent to the model.",
+      "study.contextSent": "The whole sentence was sent to the model."
     },
 
     "zh-CN": {
@@ -575,7 +579,11 @@
       "vocab.copyExportLabel": "把副本 {0} 导出为文件",
       "vocab.copyExported": "已把副本（{0} 条）导出为 {1}。",
       "vocab.copyExportedRaw": "已把副本导出为 {0}。文件里是原样存下的原始数据，不能当备份导入。",
-      "vocab.copiesFailed": "读不了旧数据副本。"
+      "vocab.copiesFailed": "读不了旧数据副本。",
+      "panel.contextStudy": "看本句词义",
+      "panel.contextStudyTitle": "按这个词在它所在句子里的意思打开学习卡片。会把这一整句发给模型。",
+      "study.contextWillSend": "会把这一整句发给模型。",
+      "study.contextSent": "已把这一整句发给模型。"
     }
   };
 
