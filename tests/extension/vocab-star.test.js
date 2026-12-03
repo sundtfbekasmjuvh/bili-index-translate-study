@@ -210,7 +210,7 @@ test("满了: 点星标失败, 提示先导出清理, 按钮仍是未加入", as
 
 test("只读和读不懂: 提示原因, 不改存储", async () => {
   for (const [value, expected] of [
-    [{ schemaVersion: 2, entries: [] }, "vocab.readOnly"],
+    [{ schemaVersion: 3, entries: [] }, "vocab.readOnly"],
     [{ schemaVersion: "x" }, "vocab.unreadable"]
   ]) {
     const { stars, parent, notices } = setup();
@@ -313,3 +313,51 @@ test("网页脚本调用 click() 产生的点击 (isTrusted 为 false) 被忽略
   assert.equal(btn.getAttribute("aria-pressed"), "true");
 });
 
+
+test("第 1 版的书写成第 2 版时配额不够: 提示 noRoomForUpgrade 的文案, 存储不变, 按钮仍是未加入", async () => {
+  const { stars, parent, notices } = setup();
+  const v1 = { schemaVersion: 1, entries: [{ id: "a", kind: "sentence", text: "old one", targetLanguage: "中文", addedAt: "2026-01-01T00:00:00Z" }] };
+  local.vocabulary = v1;
+  const realSet = localArea.set;
+  localArea.set = async () => {
+    throw new Error("QUOTA_BYTES quota exceeded");
+  };
+  try {
+    const btn = stars.attachSentenceStar(parent, null, () => ({ text: "new one", translation: "x" }));
+    await settle();
+    btn.click();
+    await settle();
+  } finally {
+    localArea.set = realSet;
+  }
+  assert.deepEqual(notices, [["main", I18N.translate("zh-CN", "vocab.noRoomForUpgrade")]]);
+  assert.match(I18N.translate("zh-CN", "vocab.noRoomForUpgrade"), /导出备份/);
+  assert.match(I18N.translate("en", "vocab.noRoomForUpgrade"), /Export a backup/);
+  assert.equal(local.vocabulary, v1);
+});
+
+test("单词星标按词头相容判断亮不亮: 来源语言相同或未知亮, 不同的语言不亮; 点一下移除这个词的全部义项", async () => {
+  const { stars, parent } = setup();
+  local.vocabulary = V.makeStore([
+    V.makeEntry({ ...V.forStudyCard({ term: "Gift", meaning: "毒" }, { sourceLang: "de" }, "中文") }, "de1", "2026-01-01T00:00:00.000Z"),
+    V.makeEntry({ ...V.forStudyCard({ term: "key", meaning: "钥匙" }, { sourceLang: "" }, "中文") }, "k1", "2026-01-02T00:00:00.000Z"),
+    V.makeEntry({ ...V.forStudyCard({ term: "key", meaning: "关键的" }, { sourceLang: "en" }, "中文") }, "k2", "2026-01-03T00:00:00.000Z")
+  ]);
+  const card = (term, sourceLang) => () => ({ card: { term, meaning: "m" }, deck: { sourceLang } });
+  const english = stars.attachCardStar(parent, card("Gift", "en"));
+  const german = stars.attachCardStar(parent, card("Gift", "de"));
+  const key = stars.attachCardStar(parent, card("KEY", "en"));
+  await settle();
+  assert.equal(english.getAttribute("aria-pressed"), "false", "英语 Gift 不是德语 Gift");
+  assert.equal(german.getAttribute("aria-pressed"), "true");
+  assert.equal(key.getAttribute("aria-pressed"), "true");
+  key.click();
+  await settle();
+  assert.deepEqual(stored().map((e) => e.id), ["de1"]);
+  assert.equal(key.getAttribute("aria-pressed"), "false");
+  english.click();
+  await settle();
+  assert.equal(english.getAttribute("aria-pressed"), "true");
+  assert.equal(german.getAttribute("aria-pressed"), "true");
+  assert.equal(stored().length, 2);
+});

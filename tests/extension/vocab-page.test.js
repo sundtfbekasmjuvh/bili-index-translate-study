@@ -316,7 +316,7 @@ test("清空: 先确认; 取消不发消息, 确认才清", async () => {
   yes.$("clear").click();
   await settle();
   assert.deepEqual(sent(), [{ type: "BILI_VOCAB_CLEAR" }]);
-  assert.deepEqual(local.vocabulary, { schemaVersion: 1, entries: [] });
+  assert.deepEqual(local.vocabulary, { schemaVersion: 2, entries: [] });
   assert.equal(yes.items().length, 0);
   assert.equal(yes.$("status").textContent, "生词本已清空。");
   assert.equal(yes.$("export").disabled, true);
@@ -347,7 +347,7 @@ test("条数提示: 4500 条起 \"快满了，建议先导出\", 5000 条提示�
 });
 
 test("只读 (更新版本的数据): 提示, 能看能导出, 不能删除和清空, 也不发消息", async () => {
-  const future = { schemaVersion: 2, entries: SEED.map((e) => ({ ...e })) };
+  const future = { schemaVersion: 3, entries: SEED.map((e) => ({ ...e })) };
   const p = await openPage({ stored: future });
   assert.equal(p.$("banner").textContent, "这份生词本由更新版本的扩展保存。可以查看和导出，但不能修改；请更新扩展后再编辑。");
   assert.equal(p.items().length, 3);
@@ -442,7 +442,7 @@ test("设置页有\"打开生词本\"链接, 指向 vocabulary.html", () => {
 test("备份原数据并重新开始: 只在读不懂时出现; 先确认, 取消不发消息; 确认后原值进备份键, 书从空白开始", async () => {
   const ok = await openPage();
   assert.equal(ok.$("reset").hidden, true, "readable data: no reset button");
-  const newer = await openPage({ stored: { schemaVersion: 2, entries: [] } });
+  const newer = await openPage({ stored: { schemaVersion: 3, entries: [] } });
   assert.equal(newer.$("reset").hidden, true, "newer data waits for an update, it is never reset");
 
   const bad = { schemaVersion: 1, entries: "oops" };
@@ -460,7 +460,7 @@ test("备份原数据并重新开始: 只在读不懂时出现; 先确认, 取�
   const backups = Object.keys(local).filter((k) => k.startsWith("vocabularyBackup-"));
   assert.equal(backups.length, 1);
   assert.deepEqual(local[backups[0]], bad);
-  assert.deepEqual(local.vocabulary, { schemaVersion: 1, entries: [] });
+  assert.deepEqual(local.vocabulary, { schemaVersion: 2, entries: [] });
   assert.equal(yes.$("reset").hidden, true, "readable again");
   assert.equal(yes.$("status").textContent, "读不懂的数据已备份为 " + backups[0] + "，生词本从空白开始。");
 });

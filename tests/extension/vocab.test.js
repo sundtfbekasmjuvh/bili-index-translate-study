@@ -296,7 +296,7 @@ test("Anki: 文本不含字节序标记 (字符串转 UTF-8 时也不会加)", (
 const rawEntry = (over = {}) => ({ id: "1", kind: "sentence", text: "Hello", targetLanguage: "en", addedAt: "2026-01-01T00:00:00+00:00", ...over });
 
 test("读存储: 没存过 = 空且可写; 缺的可选字段按空补上", () => {
-  assert.deepEqual(V.parseStore(undefined), { status: "ok", schemaVersion: 1, entries: [], dropped: 0 });
+  assert.deepEqual(V.parseStore(undefined), { status: "ok", schemaVersion: 2, entries: [], dropped: 0 });
   assert.deepEqual(V.parseStore(null).entries, []);
   const p = V.parseStore({ schemaVersion: 1, entries: [rawEntry({ meaning: null })] });
   assert.equal(p.status, "ok");
@@ -323,7 +323,7 @@ test("读存储: 重复的和空白的条目被略去, 最新的在前 (和桌�
 
 test("读存储: 更新版本的数据是只读, 读得懂的条目照常显示, 读不懂的跳过", () => {
   const raw = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     futureField: { a: 1 },
     entries: [
       { id: "aaa", kind: "word", text: "tree", meaning: "a plant", targetLanguage: "zh-Hans", addedAt: "2026-11-01T00:00:00+00:00", newThing: 5 },
@@ -333,7 +333,7 @@ test("读存储: 更新版本的数据是只读, 读得懂的条目照常显示,
   };
   const p = V.parseStore(raw);
   assert.equal(p.status, "readOnly");
-  assert.equal(p.schemaVersion, 2);
+  assert.equal(p.schemaVersion, 3);
   assert.deepEqual(p.entries.map((e) => e.id), ["ccc", "aaa"]);
 });
 
@@ -367,14 +367,14 @@ test("读存储: 不是预期结构的一律是读不懂 (不是只读, 也不�
   }
 });
 
-test("makeStore: 格式是 { schemaVersion: 1, entries }, 只含词条字段, 和读回来的一致", () => {
+test("makeStore: 格式是 { schemaVersion: 2, entries }, 只含词条字段, 和读回来的一致", () => {
   const e = sentence("hello");
   const store = V.makeStore([e]);
-  assert.equal(store.schemaVersion, 1);
+  assert.equal(store.schemaVersion, 2);
   assert.deepEqual(Object.keys(store.entries[0]).sort(), [
     "addedAt", "collocations", "exampleSource", "exampleTarget", "id", "kind", "meaning", "memoryAid", "nuance",
-    "partOfSpeech", "reading", "register", "sourceLanguage", "targetLanguage", "text", "translation"
-  ]);
+    "partOfSpeech", "reading", "register", "sourceLanguage", "targetLanguage", "text", "translation", "contexts", "review"
+  ].sort());
   assert.deepEqual(V.parseStore(JSON.parse(JSON.stringify(store))).entries, [e]);
   store.entries[0].collocations.push("x");
   assert.deepEqual(e.collocations, []); // a copy

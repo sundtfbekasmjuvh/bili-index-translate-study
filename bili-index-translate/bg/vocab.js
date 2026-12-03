@@ -1,4 +1,5 @@
-// bg/vocab.js - the vocabulary book's writes: star toggle, delete selected, clear.
+// bg/vocab.js - the vocabulary book's writes: star toggle, add word / sense / sentence, review, delete selected,
+// clear, upgrade.
 // Part of the background service worker. Loaded by importScripts in the worker and by require in Node.
 //
 // The book is one value in chrome.storage.local ("vocabulary": { schemaVersion, entries }). Only this module
@@ -27,9 +28,24 @@ function enqueue(task) {
   });
 }
 
-// fn(entries) returns { entries, result }: entries (if any) are stored, result is the answer.
+// A key for the copy of a version 1 book: "vocabularyBackup-v1-<time>", with -2, -3 ... when that key is taken.
+async function freeKey(base) {
+  let key = base;
+  for (let n = 2; ; n++) {
+    const taken = await chrome.storage.local.get(key);
+    if (!Object.prototype.hasOwnProperty.call(taken, key)) return key;
+    key = base + "-" + n;
+  }
+}
+
+// fn(entries, state) returns { entries, result }: entries (if any) are stored, result is the answer.
 // Newer or unreadable data is refused before fn runs, and nothing is written then.
-function updateVocabulary(fn) {
+//
+// The first write of a version 1 book that has entries also keeps the stored version 1 value under a new key
+// ("vocabularyBackup-v1-<time>"), in the same set call: the copy and the upgrade are stored together or not at all.
+// When that set fails the answer is noRoomForUpgrade and nothing was written (the book stays version 1, as it was).
+// opts.skipSnapshot upgrades without the copy.
+function updateVocabulary(fn, opts) {
   return enqueue(async () => {
     const stored = await chrome.storage.local.get(KEY);
     const state = V.parseStore(stored[KEY]);
@@ -37,8 +53,24 @@ function updateVocabulary(fn) {
       console.warn("[Bili Index Translate] vocabulary: write refused (" + state.status + ")");
       return { ok: false, reason: state.status };
     }
-    const out = fn(state.entries);
-    if (out.entries) await chrome.storage.local.set({ [KEY]: V.makeStore(out.entries) });
+    const out = fn(state.entries, state);
+    if (!out.entries) return out.result;
+    const items = { [KEY]: V.makeStore(out.entries) };
+    const hadV1Entries = state.schemaVersion < V.SCHEMA_VERSION && Array.isArray(stored[KEY].entries) && stored[KEY].entries.length > 0;
+    const snapshot = hadV1Entries && !(opts && opts.skipSnapshot);
+    if (snapshot) {
+      const backupKey = await freeKey(V.UPGRADE_BACKUP_PREFIX + new Date().toISOString());
+      items[backupKey] = stored[KEY];
+      try {
+        await chrome.storage.local.set(items);
+      } catch (_) {
+        console.warn("[Bili Index Translate] vocabulary: no room to keep a copy and upgrade; nothing was written");
+        return { ok: false, reason: "noRoomForUpgrade" };
+      }
+      console.warn("[Bili Index Translate] vocabulary: upgraded to version " + V.SCHEMA_VERSION + ", the old data is kept as " + backupKey);
+      return out.result && out.result.ok ? { ...out.result, backupKey: backupKey } : out.result;
+    }
+    await chrome.storage.local.set(items);
     return out.result;
   });
 }
@@ -52,6 +84,74 @@ function vocabToggle(msg) {
     if (out.action === "full") return { result: { ok: false, reason: "full", count: entries.length } };
     return { entries: out.entries, result: { ok: true, action: out.action, count: out.entries.length } };
   });
+}
+
+const countOf = (entries) => entries.length;
+
+// A context in a message: absent is fine (null), a bad one is not (undefined stands for "invalid").
+function readContextArg(raw) {
+  if (raw === undefined || raw === null) return null;
+  return V.sanitizeContext(raw) || undefined;
+}
+
+// What addWord / addSense answered, as a reply. "exists" is an answer, not a failure: nothing is written.
+function addReply(out, entries) {
+  if (out.result === "full") return { result: { ok: false, reason: "full", count: entries.length } };
+  if (out.result === "invalid") return { result: { ok: false, reason: "invalid" } };
+  if (out.result === "exists") return { result: { ok: true, action: "exists", ids: out.ids, count: entries.length } };
+  return { entries: out.entries, result: { ok: true, action: "added", id: out.id, count: out.entries.length } };
+}
+
+// From a page's star: saves a word once (nothing when a compatible entry is saved), with the sentence it was met in.
+function vocabAdd(msg) {
+  const draft = V.sanitizeDraft(msg && msg.entry);
+  const context = readContextArg(msg && msg.context);
+  if (!draft || draft.kind !== "word" || context === undefined) return Promise.resolve({ ok: false, reason: "invalid" });
+  return updateVocabulary((entries) => addReply(V.addWord(entries, draft, context, V.makeId(), new Date().toISOString()), entries));
+}
+
+// From a page's star menu: saves another sense of a word (a sense with the same meaning is "exists").
+function vocabAddSense(msg) {
+  const draft = V.sanitizeDraft(msg && msg.entry);
+  const context = readContextArg(msg && msg.context);
+  if (!draft || draft.kind !== "word" || context === undefined) return Promise.resolve({ ok: false, reason: "invalid" });
+  return updateVocabulary((entries) => addReply(V.addSense(entries, draft, context, V.makeId(), new Date().toISOString()), entries));
+}
+
+// From a page's star menu: adds the sentence a word was met in to a saved sense.
+function vocabAddContext(msg) {
+  const context = V.sanitizeContext(msg && msg.context);
+  if (!msg || typeof msg.id !== "string" || msg.id === "" || !context) return Promise.resolve({ ok: false, reason: "invalid" });
+  return updateVocabulary((entries) => {
+    const out = V.addContext(entries, msg.id, context, new Date().toISOString());
+    if (out.result === "added") return { entries: out.entries, result: { ok: true, action: "added", count: countOf(out.entries) } };
+    if (out.result === "exists") return { result: { ok: true, action: "exists", count: countOf(entries) } };
+    if (out.result === "full") return { result: { ok: false, reason: "contextsFull", count: countOf(entries) } };
+    return { result: { ok: false, reason: out.result === "invalid" ? "invalid" : "missing" } };
+  });
+}
+
+// From the vocabulary page (the offline review): counts one answer on one entry.
+function vocabReview(msg) {
+  if (!msg || typeof msg.id !== "string" || msg.id === "" || typeof msg.correct !== "boolean") return Promise.resolve({ ok: false, reason: "invalid" });
+  return updateVocabulary((entries) => {
+    const out = V.recordReview(entries, msg.id, msg.correct, new Date().toISOString());
+    if (out.result !== "recorded") return { result: { ok: false, reason: "missing" } };
+    return { entries: out.entries, result: { ok: true, review: out.entries.find((e) => e.id === msg.id).review } };
+  });
+}
+
+// From the vocabulary page: writes a version 1 book as version 2 now. With skipSnapshot === true no copy of the old
+// data is kept (the page asks the reader first); otherwise this is the same write as any first change.
+function vocabUpgrade(msg) {
+  const skipSnapshot = !!msg && msg.skipSnapshot === true;
+  return updateVocabulary(
+    (entries, state) =>
+      state.schemaVersion < V.SCHEMA_VERSION
+        ? { entries: entries, result: { ok: true, upgraded: true, count: entries.length } }
+        : { result: { ok: true, upgraded: false, count: entries.length } },
+    { skipSnapshot: skipSnapshot }
+  );
 }
 
 // From the vocabulary page: delete the entries with these ids.
@@ -97,7 +197,7 @@ function vocabIdle() {
   return writeChain;
 }
 
-const api = { vocabToggle, vocabDelete, vocabClear, vocabReset, vocabIdle };
+const api = { vocabToggle, vocabAdd, vocabAddSense, vocabAddContext, vocabReview, vocabUpgrade, vocabDelete, vocabClear, vocabReset, vocabIdle };
 if (isNode) module.exports = api;
 else (root.BiliBg = root.BiliBg || {}).vocab = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

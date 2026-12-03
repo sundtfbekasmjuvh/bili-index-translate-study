@@ -43,7 +43,7 @@ const { ensureDirectRule, directHeaderRule, installDirectRule } = BG.net;
 const { textEngine, checkApiConfig, noMergedBatch, deeplxTargetLang, buildDeeplxRequest, parseDeeplxResponse, parseJsonPath, readJsonPath, parseCustomTemplate, buildCustomRequest, parseCustomResponse } = BG.engines;
 const { fetchImageAsDataUrl, callChatCompletion, readChatContent, streamTranslation, streamVisionTranslation, streamImmersiveBatch } = BG.chat;
 const { getAnnotateConfig, annotateAvailable, annotateMark, annotateRemove, annotateClear, annotateList, streamAnnotateBatch, annotateModelFor, setAnnotateWordlists } = BG.annotateMode;
-const { vocabToggle, vocabDelete, vocabClear, vocabReset } = BG.vocab;
+const { vocabToggle, vocabAdd, vocabAddSense, vocabAddContext, vocabReview, vocabUpgrade, vocabDelete, vocabClear, vocabReset } = BG.vocab;
 const { fromExtensionPage, fromTabScript, translate, generateStudyCard, handleStreamPort, STREAM_FLUSH_MS, streamStudyCard } = BG.ports;
 
 // ---- Messaging, Streaming Ports, Commands & Context Menu ----------------------------------
@@ -60,6 +60,11 @@ const MESSAGE_SENDERS = {
   BILI_ANNOTATE_CLEAR: [fromExtensionPage],
   BILI_ANNOTATE_LIST: [fromExtensionPage],
   BILI_VOCAB_TOGGLE: [fromTabScript],
+  BILI_VOCAB_ADD: [fromTabScript],
+  BILI_VOCAB_ADD_SENSE: [fromTabScript],
+  BILI_VOCAB_ADD_CONTEXT: [fromTabScript],
+  BILI_VOCAB_REVIEW: [fromExtensionPage],
+  BILI_VOCAB_UPGRADE: [fromExtensionPage],
   BILI_VOCAB_DELETE: [fromExtensionPage],
   BILI_VOCAB_CLEAR: [fromExtensionPage],
   BILI_VOCAB_RESET: [fromExtensionPage],
@@ -132,6 +137,11 @@ if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage)
 
     const vocabOps = {
       BILI_VOCAB_TOGGLE: () => vocabToggle(msg),
+      BILI_VOCAB_ADD: () => vocabAdd(msg),
+      BILI_VOCAB_ADD_SENSE: () => vocabAddSense(msg),
+      BILI_VOCAB_ADD_CONTEXT: () => vocabAddContext(msg),
+      BILI_VOCAB_REVIEW: () => vocabReview(msg),
+      BILI_VOCAB_UPGRADE: () => vocabUpgrade(msg),
       BILI_VOCAB_DELETE: () => vocabDelete(msg),
       BILI_VOCAB_CLEAR: () => vocabClear(),
       BILI_VOCAB_RESET: () => vocabReset()

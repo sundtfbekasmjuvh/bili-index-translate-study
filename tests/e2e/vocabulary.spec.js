@@ -99,7 +99,7 @@ test.describe("生词本: 划词面板星标", () => {
     const saved = panel.getByRole("button", { name: "从生词本移除" });
     await expect(saved).toHaveAttribute("aria-pressed", "true");
     const book = await readVocabulary(serviceWorker);
-    expect(book.schemaVersion).toBe(1);
+    expect(book.schemaVersion).toBe(2);
     expect(book.entries).toHaveLength(1);
     expect(book.entries[0]).toMatchObject({ kind: "sentence", text: SENTENCE, translation: TRANSLATION, targetLanguage: "中文", sourceLanguage: "en-US" });
     expect(book.entries[0].id).toMatch(/^[0-9a-f]{32}$/);
@@ -169,7 +169,7 @@ test.describe("生词本: 划词面板星标", () => {
   });
 
   test("只读 (更新版本的数据): 提示, 数据原样不动", async ({ page, serviceWorker }) => {
-    const future = { schemaVersion: 2, entries: [seedEntry("word", "tree")], futureField: { a: 1 } };
+    const future = { schemaVersion: 3, entries: [seedEntry("word", "tree")], futureField: { a: 1 } };
     await seed(serviceWorker, future);
     const panel = await translateSentence(page);
     await panel.getByRole("button", { name: "加入生词本" }).click();
@@ -341,6 +341,13 @@ test.describe("生词本页面", () => {
     await expect(vocab.locator("#list li")).toHaveCount(1);
     await expect(vocab.locator("#status")).toHaveText("已删除 2 条。");
     expect((await entriesOf(serviceWorker)).map((e) => e.text)).toEqual(["run up"]);
+    // The first write of a version 1 book also kept the old value under vocabularyBackup-v1-<time>, in the same write.
+    expect((await readVocabulary(serviceWorker)).schemaVersion).toBe(2);
+    const snapshots = await serviceWorker.evaluate(async () =>
+      Object.entries(await chrome.storage.local.get(null)).filter(([k]) => k.startsWith("vocabularyBackup-v1-"))
+    );
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0][1]).toEqual(SEED);
 
     // 取消确认框: 不删
     let message = "";
@@ -358,7 +365,7 @@ test.describe("生词本页面", () => {
     await vocab.locator("#clear").click();
     await expect(vocab.locator("#list li")).toHaveCount(0);
     await expect(vocab.locator("#status")).toHaveText("生词本已清空。");
-    expect(await readVocabulary(serviceWorker)).toEqual({ schemaVersion: 1, entries: [] });
+    expect(await readVocabulary(serviceWorker)).toEqual({ schemaVersion: 2, entries: [] });
     await vocab.close();
   });
 
@@ -390,7 +397,7 @@ test.describe("生词本页面", () => {
   });
 
   test("只读: 提示, 能看能导出, 不能删除和清空; 读不懂: 提示, 全部不可用", async ({ context, extensionId, serviceWorker }) => {
-    const future = { schemaVersion: 2, entries: SEED.entries };
+    const future = { schemaVersion: 3, entries: SEED.entries };
     await seed(serviceWorker, future);
     let vocab = await openVocabulary(context, extensionId);
     await expect(vocab.locator("#banner")).toContainText("这份生词本由更新版本的扩展保存");
@@ -415,7 +422,7 @@ test.describe("生词本页面", () => {
     await vocab.locator("#reset").click();
     await expect(vocab.locator("#status")).toContainText("生词本从空白开始");
     await expect(vocab.locator("#reset")).toBeHidden();
-    expect(await readVocabulary(serviceWorker)).toEqual({ schemaVersion: 1, entries: [] });
+    expect(await readVocabulary(serviceWorker)).toEqual({ schemaVersion: 2, entries: [] });
     const backups = await serviceWorker.evaluate(async () =>
       Object.entries(await chrome.storage.local.get(null)).filter(([k]) => k.startsWith("vocabularyBackup-"))
     );

@@ -106,12 +106,12 @@ function reset(value) {
   logs.length = 0;
 }
 
-test("星标: 加入一条, 再切换一次移除; 存的格式是 { schemaVersion: 1, entries }, 后台生成 id 和时间", async () => {
+test("星标: 加入一条, 再切换一次移除; 存的格式是 { schemaVersion: 2, entries }, 后台生成 id 和时间", async () => {
   reset();
   const before = Date.now();
   const r1 = await toggle(sentence("Hello world"));
   assert.deepEqual(r1, { ok: true, action: "added", count: 1 });
-  assert.equal(stored().schemaVersion, 1);
+  assert.equal(stored().schemaVersion, 2);
   const [e] = stored().entries;
   assert.equal(e.kind, "sentence");
   assert.equal(e.text, "Hello world");
@@ -124,7 +124,7 @@ test("星标: 加入一条, 再切换一次移除; 存的格式是 { schemaVersi
   // 同一条 (忽略大小写和空白) 再点一次是移除
   const r2 = await toggle(sentence("  hello   WORLD "));
   assert.deepEqual(r2, { ok: true, action: "removed", count: 0 });
-  assert.deepEqual(stored(), { schemaVersion: 1, entries: [] });
+  assert.deepEqual(stored(), { schemaVersion: 2, entries: [] });
 });
 
 test("星标: 页面传来的 id, 时间, 网址, 页面标题都不会被存下", async () => {
@@ -144,8 +144,8 @@ test("星标: 页面传来的 id, 时间, 网址, 页面标题都不会被存下
   assert.ok(!json.includes("example.com") && !json.includes("Private page") && !json.includes("tabId"));
   assert.deepEqual(Object.keys(e).sort(), [
     "addedAt", "collocations", "exampleSource", "exampleTarget", "id", "kind", "meaning", "memoryAid", "nuance",
-    "partOfSpeech", "reading", "register", "sourceLanguage", "targetLanguage", "text", "translation"
-  ]);
+    "partOfSpeech", "reading", "register", "review", "sourceLanguage", "targetLanguage", "text", "translation", "contexts"
+  ].sort());
 });
 
 test("星标: 学习卡片存完整词卡", async () => {
@@ -162,7 +162,8 @@ test("星标: 学习卡片存完整词卡", async () => {
     {
       id: "x", kind: "word", text: "run up", translation: "", reading: "rʌn ʌp", partOfSpeech: "phrasal verb", register: "informal",
       meaning: "to accumulate (a bill)", nuance: "stronger than 'add'", memoryAid: "stairs", exampleSource: "She ran up a bill.",
-      exampleTarget: "她欠了账单。", sourceLanguage: "en-US", targetLanguage: "中文", collocations: ["run up a bill"], addedAt: "t"
+      exampleTarget: "她欠了账单。", sourceLanguage: "en-US", targetLanguage: "中文", collocations: ["run up a bill"], addedAt: "t",
+      contexts: [], review: { right: 0, wrong: 0, lastAt: "" }
     }
   );
 });
@@ -221,7 +222,7 @@ test("上限: 5000 条时加入被拒绝 (full) 且不写存储; 移除仍然可
 
 test("更新版本的数据 (schemaVersion 更大) 只读: 切换, 删除, 清空都拒绝 (readOnly), 存储原封不动", async () => {
   const future = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     futureField: { a: 1 },
     entries: [{ id: "aaa", kind: "word", text: "tree", meaning: "a plant", targetLanguage: "中文", addedAt: "2026-11-01T00:00:00+00:00", newThing: 5 }]
   };
@@ -274,14 +275,14 @@ test("删除所选: 按 id 删, 不认识的 id 忽略; 什么都没删到时不
   assert.deepEqual(texts(), ["b"]);
 });
 
-test("清空: 空的书不写存储; 有内容时写成空的 { schemaVersion: 1, entries: [] }", async () => {
+test("清空: 空的书不写存储; 有内容时写成空的 { schemaVersion: 2, entries: [] }", async () => {
   reset();
   assert.deepEqual(await clear(), { ok: true, removed: 0, count: 0 });
   assert.equal(setCalls, 0);
   await toggle(sentence("x"));
   await toggle(sentence("y"));
   assert.deepEqual(await clear(), { ok: true, removed: 2, count: 0 });
-  assert.deepEqual(stored(), { schemaVersion: 1, entries: [] });
+  assert.deepEqual(stored(), { schemaVersion: 2, entries: [] });
 });
 
 test("星标参数不对: 没有原文, 没有类型, 不是对象都拒绝 (invalid), 不写存储", async () => {
@@ -337,7 +338,7 @@ test("来源校验: 切换只接受标签页里的页面脚本, 删除和清空�
 });
 
 test("日志里没有词条内容, 只有结果", async () => {
-  reset({ schemaVersion: 2, entries: [] });
+  reset({ schemaVersion: 3, entries: [] });
   await toggle(sentence("SECRET-SENTENCE"));
   reset();
   await toggle(sentence("SECRET-SENTENCE"));
@@ -385,7 +386,9 @@ test("右键菜单: 有 \"打开生词本\", 标题跟随界面语言, 点击打
 });
 
 test("bg/vocab.js 导出写入函数, 不直接碰 chrome.storage.sync", async () => {
-  assert.deepEqual(Object.keys(vocabBg).sort(), ["vocabClear", "vocabDelete", "vocabIdle", "vocabReset", "vocabToggle"]);
+  assert.deepEqual(Object.keys(vocabBg).sort(), [
+    "vocabAdd", "vocabAddContext", "vocabAddSense", "vocabClear", "vocabDelete", "vocabIdle", "vocabReset", "vocabReview", "vocabToggle", "vocabUpgrade"
+  ]);
   reset();
   await toggle(sentence("sync check"));
   await vocabBg.vocabIdle();
@@ -404,7 +407,7 @@ test("读不懂的数据: 备份原数据并重新开始, 原值原样留在新�
     assert.ok(out.backupKey.startsWith("vocabularyBackup-"), out.backupKey);
     assert.deepEqual(backupKeys(), [out.backupKey]);
     assert.equal(JSON.stringify(local[out.backupKey]), snapshot, "the unreadable value is kept as it was");
-    assert.deepEqual(stored(), { schemaVersion: 1, entries: [] });
+    assert.deepEqual(stored(), { schemaVersion: 2, entries: [] });
     assert.equal(setCalls, 1, "backup and empty book in one write");
     assert.equal((await toggle(sentence("after reset"))).ok, true);
     assert.deepEqual(texts(), ["after reset"]);
@@ -430,7 +433,7 @@ test("备份键绝不覆盖已有的备份: 同一时刻的键已存在时换一
 
 test("能读懂的数据和更新版本的数据不能重置 (notUnreadable), 不写存储", async () => {
   const readable = { schemaVersion: 1, entries: [] };
-  const newer = { schemaVersion: 2, entries: [{ anything: true }] };
+  const newer = { schemaVersion: 3, entries: [{ anything: true }] };
   for (const value of [undefined, readable, newer]) {
     reset(value);
     assert.deepEqual(await resetBook(), { ok: false, reason: "notUnreadable" });
@@ -448,3 +451,266 @@ test("重置和其他写入共用同一个串行队列: 紧接着重置发出的
   assert.deepEqual(texts(), ["queued after reset"]);
 });
 
+
+// ---- 第 2 版: 迁移快照和新消息 -------------------------------------------------------------------
+
+const v1Book = () => ({
+  schemaVersion: 1,
+  entries: [
+    { id: "w1", kind: "word", text: "key", meaning: "钥匙", sourceLanguage: "en", targetLanguage: "中文", addedAt: "2026-01-01T00:00:00Z" },
+    { id: "s1", kind: "sentence", text: "Hello", translation: "你好", targetLanguage: "中文", addedAt: "2026-01-02T00:00:00Z" }
+  ]
+});
+const snapshotKeys = () => Object.keys(local).filter((k) => k.startsWith("vocabularyBackup-v1-")).sort();
+const wordDraft = (text, over = {}) => ({ ...V.forStudyCard({ term: text, meaning: "m-" + text }, { sourceLang: "en" }, "中文"), ...over });
+const CONTEXT = { text: "She unlocked the door with her key.", start: 29, end: 32, evidence: ["unlocked the door"] };
+const add = (entry, context, sender = tab(5)) => send({ type: "BILI_VOCAB_ADD", entry, context }, sender);
+const addSense = (entry, context, sender = tab(5)) => send({ type: "BILI_VOCAB_ADD_SENSE", entry, context }, sender);
+const addContext = (id, context, sender = tab(5)) => send({ type: "BILI_VOCAB_ADD_CONTEXT", id, context }, sender);
+const review = (id, correct, sender = EXT_PAGE) => send({ type: "BILI_VOCAB_REVIEW", id, correct }, sender);
+const upgrade = (extra = {}, sender = EXT_PAGE) => send({ type: "BILI_VOCAB_UPGRADE", ...extra }, sender);
+
+test("迁移: 第一次把第 1 版写成第 2 版时, 同一次 set 里留下 vocabularyBackup-v1-<时间>, 原值原样", async () => {
+  const original = v1Book();
+  const snapshot = JSON.stringify(original);
+  reset(original);
+  const out = await toggle(sentence("brand new"));
+  assert.equal(out.ok, true);
+  assert.equal(setCalls, 1, "新数据和副本在同一次 set 里");
+  assert.equal(stored().schemaVersion, 2);
+  assert.deepEqual(texts(), ["brand new", "Hello", "key"]);
+  const keys = snapshotKeys();
+  assert.equal(keys.length, 1);
+  assert.match(keys[0], /^vocabularyBackup-v1-\d{4}-\d\d-\d\dT[\d:.]+Z$/);
+  assert.equal(out.backupKey, keys[0]);
+  assert.equal(JSON.stringify(local[keys[0]]), snapshot, "副本就是第 1 版原值");
+  // 之后已经是第 2 版, 不再留副本
+  await toggle(sentence("another"));
+  assert.equal(snapshotKeys().length, 1);
+  assert.equal(setCalls, 2);
+});
+
+test("迁移: 什么都没改的操作 (删不存在的 id、点句子也没写) 不升级, 不留副本; 空的第 1 版书直接写第 2 版不留副本", async () => {
+  reset(v1Book());
+  assert.deepEqual(await del(["nope"]), { ok: true, removed: 0, count: 2 });
+  assert.equal(setCalls, 0);
+  assert.equal(stored().schemaVersion, 1);
+  assert.deepEqual(snapshotKeys(), []);
+
+  reset({ schemaVersion: 1, entries: [] });
+  assert.equal((await toggle(sentence("first"))).ok, true);
+  assert.equal(stored().schemaVersion, 2);
+  assert.deepEqual(snapshotKeys(), []);
+});
+
+test("迁移: 副本的键已存在就加 -2、-3, 绝不覆盖", async () => {
+  reset(v1Book());
+  const realIso = Date.prototype.toISOString;
+  Date.prototype.toISOString = () => "2026-01-01T00:00:00.000Z";
+  try {
+    local["vocabularyBackup-v1-2026-01-01T00:00:00.000Z"] = "older";
+    local["vocabularyBackup-v1-2026-01-01T00:00:00.000Z-2"] = "older 2";
+    const out = await toggle(sentence("x"));
+    assert.equal(out.backupKey, "vocabularyBackup-v1-2026-01-01T00:00:00.000Z-3");
+  } finally {
+    Date.prototype.toISOString = realIso;
+  }
+  assert.equal(local["vocabularyBackup-v1-2026-01-01T00:00:00.000Z"], "older");
+  assert.equal(local["vocabularyBackup-v1-2026-01-01T00:00:00.000Z-2"], "older 2");
+  assert.equal(local["vocabularyBackup-v1-2026-01-01T00:00:00.000Z-3"].entries.length, 2);
+});
+
+test("迁移: set 因配额失败 (模拟一次) 时什么都不写, 返回 noRoomForUpgrade; 书还是第 1 版, 下一次照常", async () => {
+  const original = v1Book();
+  reset(original);
+  failSets = 1;
+  const out = await toggle(sentence("lost"));
+  assert.deepEqual(out, { ok: false, reason: "noRoomForUpgrade" });
+  assert.equal(local.vocabulary, original, "同一个对象, 没被替换");
+  assert.deepEqual(snapshotKeys(), []);
+  assert.equal(setCalls, 0);
+  // 配额恢复后, 同样的操作成功并留下副本
+  const next = await toggle(sentence("kept"));
+  assert.equal(next.ok, true);
+  assert.equal(stored().schemaVersion, 2);
+  assert.equal(snapshotKeys().length, 1);
+  // 第 2 版的书失败只是普通的 failed
+  failSets = 1;
+  assert.deepEqual(await toggle(sentence("plain failure")), { ok: false, reason: "failed" });
+});
+
+test("BILI_VOCAB_UPGRADE: 默认和别的写入一样留副本; skipSnapshot:true 不留副本; 已经是第 2 版不写; 配额失败同样 noRoomForUpgrade", async () => {
+  reset(v1Book());
+  failSets = 1;
+  assert.deepEqual(await upgrade(), { ok: false, reason: "noRoomForUpgrade" });
+  assert.equal(stored().schemaVersion, 1);
+  failSets = 1;
+  const skipped = await upgrade({ skipSnapshot: true });
+  assert.deepEqual(skipped, { ok: false, reason: "failed" }, "不带副本时失败就是 failed");
+  assert.equal(stored().schemaVersion, 1);
+
+  const direct = await upgrade({ skipSnapshot: true });
+  assert.deepEqual(direct, { ok: true, upgraded: true, count: 2 });
+  assert.equal(stored().schemaVersion, 2);
+  assert.deepEqual(snapshotKeys(), []);
+  assert.deepEqual(await upgrade(), { ok: true, upgraded: false, count: 2 });
+
+  reset(v1Book());
+  const kept = await upgrade({ skipSnapshot: "yes" });
+  assert.equal(kept.ok && kept.upgraded, true);
+  assert.equal(snapshotKeys().length, 1, "只有 skipSnapshot === true 才不留副本");
+  assert.equal(setCalls, 1);
+});
+
+test("BILI_VOCAB_UPGRADE: 更高版本和读不懂的数据拒绝, 不写", async () => {
+  const newer = { schemaVersion: 3, entries: [] };
+  reset(newer);
+  assert.deepEqual(await upgrade(), { ok: false, reason: "readOnly" });
+  reset("garbage");
+  assert.deepEqual(await upgrade({ skipSnapshot: true }), { ok: false, reason: "unreadable" });
+  assert.equal(setCalls, 0);
+});
+
+test("BILI_VOCAB_ADD: 没有相容条目才新增 (带原句); 已有就 exists 且不写; 句子和坏参数 invalid", async () => {
+  reset();
+  const first = await add(wordDraft("key"), CONTEXT);
+  assert.equal(first.ok, true);
+  assert.equal(first.action, "added");
+  assert.match(first.id, /^[0-9a-f]{32}$/);
+  assert.equal(first.count, 1);
+  const [e] = stored().entries;
+  assert.equal(e.id, first.id);
+  assert.equal(e.contexts.length, 1);
+  assert.deepEqual({ ...e.contexts[0], addedAt: "t" }, { ...CONTEXT, addedAt: "t" });
+  assert.deepEqual(e.review, { right: 0, wrong: 0, lastAt: "" });
+
+  setCalls = 0;
+  const again = await add(wordDraft("KEY", { sourceLanguage: "" }));
+  assert.deepEqual(again, { ok: true, action: "exists", ids: [first.id], count: 1 });
+  assert.equal(setCalls, 0);
+  // 德语的 key 是另一个词
+  assert.equal((await add(wordDraft("key", { sourceLanguage: "de" }))).action, "added");
+
+  for (const [entry, context] of [
+    [V.forSentence("A sentence", "x", "en", "中文"), undefined],
+    [undefined, undefined],
+    [wordDraft("a"), { text: "abc", start: 2, end: 1, evidence: [] }],
+    [wordDraft("a"), "context"],
+    [wordDraft("a"), { text: "x".repeat(601), start: 0, end: 1 }],
+    [wordDraft("a"), { text: "abc", start: 0, end: 1, evidence: ["1", "2", "3", "4"] }]
+  ]) {
+    assert.deepEqual(await add(entry, context), { ok: false, reason: "invalid" });
+  }
+  assert.equal(stored().entries.length, 2);
+});
+
+test("BILI_VOCAB_ADD_SENSE: 另存一个义项; 释义相同返回 exists; 之后两个义项都在, 分别可删", async () => {
+  reset();
+  const first = await add(wordDraft("key", { meaning: "钥匙" }));
+  const second = await addSense(wordDraft("key", { meaning: "关键的" }), CONTEXT);
+  assert.equal(second.action, "added");
+  assert.notEqual(second.id, first.id);
+  assert.deepEqual(await addSense(wordDraft("key", { meaning: " 钥匙 " })), { ok: true, action: "exists", ids: [first.id], count: 2 });
+  assert.equal(stored().entries.length, 2);
+  assert.deepEqual((await del([second.id])).removed, 1);
+  assert.deepEqual(stored().entries.map((e) => e.id), [first.id]);
+  assert.deepEqual(await addSense(V.forSentence("s", "t", "", "中文")), { ok: false, reason: "invalid" });
+});
+
+test("BILI_VOCAB_ADD_CONTEXT: added / exists / 满 5 条 / missing / invalid", async () => {
+  reset();
+  const { id } = await add(wordDraft("key"));
+  assert.deepEqual(await addContext(id, CONTEXT), { ok: true, action: "added", count: 1 });
+  assert.deepEqual(await addContext(id, { ...CONTEXT, text: "  she unlocked the door with her KEY. " , start: 30, end: 33 }), { ok: true, action: "exists", count: 1 });
+  assert.deepEqual(await addContext("nope", CONTEXT), { ok: false, reason: "missing" });
+  for (const bad of [undefined, null, { text: "a", start: 1, end: 1 }, { text: "abc", start: 0, end: 9 }]) {
+    assert.deepEqual(await addContext(id, bad), { ok: false, reason: "invalid" });
+  }
+  for (const bad of [undefined, "", 5, {}]) assert.deepEqual(await addContext(bad, CONTEXT), { ok: false, reason: "invalid" });
+  for (let i = 1; i < 5; i++) assert.equal((await addContext(id, { text: "Another key " + i, start: 8, end: 11 })).action, "added");
+  setCalls = 0;
+  assert.deepEqual(await addContext(id, { text: "The sixth key.", start: 10, end: 13 }), { ok: false, reason: "contextsFull", count: 1 });
+  assert.equal(setCalls, 0);
+  assert.equal(stored().entries[0].contexts.length, 5);
+  assert.deepEqual(stored().entries[0].contexts.map((c) => c.evidence.length), [1, 0, 0, 0, 0]);
+});
+
+test("BILI_VOCAB_REVIEW: 记一次答对或答错和时间; 参数不对 invalid; 找不到 missing", async () => {
+  reset();
+  const { id } = await add(wordDraft("key"));
+  const r1 = await review(id, true);
+  assert.equal(r1.ok, true);
+  assert.deepEqual({ ...r1.review, lastAt: "t" }, { right: 1, wrong: 0, lastAt: "t" });
+  assert.ok(Math.abs(Date.parse(r1.review.lastAt) - Date.now()) < 5000);
+  const r2 = await review(id, false);
+  assert.deepEqual({ ...r2.review, lastAt: "t" }, { right: 1, wrong: 1, lastAt: "t" });
+  assert.deepEqual(stored().entries[0].review, r2.review);
+  assert.deepEqual(await review("nope", true), { ok: false, reason: "missing" });
+  for (const [i, c] of [[id, "yes"], [id, undefined], [id, 1], ["", true], [5, true], [undefined, true]]) assert.deepEqual(await review(i, c), { ok: false, reason: "invalid" });
+});
+
+test("新消息走同一个串行队列: 并发的加词、加原句、复习都不丢更新", async () => {
+  reset();
+  const { id } = await add(wordDraft("key"));
+  const out = await Promise.all([
+    addContext(id, { text: "One key.", start: 4, end: 7 }),
+    review(id, true),
+    add(wordDraft("lock")),
+    addContext(id, { text: "Two key.", start: 4, end: 7 }),
+    review(id, false),
+    addSense(wordDraft("key", { meaning: "关键的" }))
+  ]);
+  assert.ok(out.every((r) => r.ok), JSON.stringify(out));
+  const key = stored().entries.find((e) => e.id === id);
+  assert.equal(key.contexts.length, 2);
+  assert.deepEqual({ ...key.review, lastAt: "" }, { right: 1, wrong: 1, lastAt: "" });
+  assert.equal(stored().entries.length, 3);
+});
+
+test("新消息遇到更高版本 (3) 和读不懂的数据: 拒绝, 不写", async () => {
+  for (const [value, reason] of [[{ schemaVersion: 3, entries: [] }, "readOnly"], [{ schemaVersion: 2, entries: [{ id: "x" }] }, "unreadable"]]) {
+    reset(value);
+    for (const out of [await add(wordDraft("a")), await addSense(wordDraft("a")), await addContext("x", CONTEXT), await review("x", true), await upgrade()]) {
+      assert.deepEqual(out, { ok: false, reason }, JSON.stringify(value));
+    }
+    assert.equal(setCalls, 0);
+    assert.equal(local.vocabulary, value);
+  }
+});
+
+test("5000 条上限: ADD 和 ADD_SENSE 返回 full 不写; 加原句和复习不受影响", async () => {
+  const entries = Array.from({ length: 5000 }, (_, i) => V.makeEntry(wordDraft("w" + i), "id" + i, "2026-01-01T00:00:00.000Z"));
+  reset(V.makeStore(entries));
+  assert.deepEqual(await add(wordDraft("brand new")), { ok: false, reason: "full", count: 5000 });
+  assert.deepEqual(await addSense(wordDraft("w1", { meaning: "another" })), { ok: false, reason: "full", count: 5000 });
+  assert.equal(setCalls, 0);
+  assert.equal((await addContext("id1", CONTEXT)).action, "added");
+  assert.equal((await review("id1", true)).ok, true);
+});
+
+test("新消息的来源: 加词, 加义项, 加原句只接受标签页脚本; 复习和升级只接受扩展页面", async () => {
+  reset();
+  const { id } = await add(wordDraft("key"));
+  setCalls = 0;
+  const foreignPage = { id: "other-id", url: "chrome-extension://ext-id/vocabulary.html" };
+  const foreignTab = { id: "other-id", url: "https://www.bilibili.com/", tab: { id: 5, windowId: 9 } };
+  const cases = [
+    [{ type: "BILI_VOCAB_ADD", entry: wordDraft("x") }, [EXT_PAGE, foreignPage, foreignTab, undefined]],
+    [{ type: "BILI_VOCAB_ADD_SENSE", entry: wordDraft("x") }, [EXT_PAGE, foreignPage, foreignTab, undefined]],
+    [{ type: "BILI_VOCAB_ADD_CONTEXT", id, context: CONTEXT }, [EXT_PAGE, foreignPage, foreignTab, undefined]],
+    [{ type: "BILI_VOCAB_REVIEW", id, correct: true }, [tab(5), foreignPage, foreignTab, undefined]],
+    [{ type: "BILI_VOCAB_UPGRADE", skipSnapshot: true }, [tab(5), foreignPage, foreignTab, undefined]]
+  ];
+  for (const [msg, senders] of cases) {
+    for (const sender of senders) {
+      const out = await new Promise((resolve) => {
+        const ret = hooks.message(msg, sender, resolve);
+        assert.equal(ret, false, msg.type + " 被拒绝时同步回复");
+      });
+      assert.deepEqual(out, FORBIDDEN, msg.type);
+    }
+  }
+  assert.equal(setCalls, 0);
+  assert.equal(stored().entries.length, 1);
+  assert.equal(stored().entries[0].contexts.length, 0);
+});

@@ -13,7 +13,8 @@
   const NOTICE_BY_REASON = {
     full: "vocab.full",
     readOnly: "vocab.readOnly",
-    unreadable: "vocab.unreadable"
+    unreadable: "vocab.unreadable",
+    noRoomForUpgrade: "vocab.noRoomForUpgrade"
   };
 
   /**
@@ -28,7 +29,7 @@
     const { tr, VOCAB, makeIcon, notify } = ctx;
 
     let target = DEFAULT_TARGET;
-    let book = { status: "ok", keys: new Set() };
+    let book = { status: "ok", keys: new Set(), entries: [] };
     let started = false;
     const stars = new Set();
 
@@ -52,7 +53,14 @@
       const parsed = VOCAB.parseStore(raw);
       const keys = new Set();
       for (const e of parsed.entries) keys.add(VOCAB.keyOf(e));
-      book = { status: parsed.status, keys: keys };
+      book = { status: parsed.status, keys: keys, entries: parsed.entries.slice() };
+    }
+
+    // Whether the book has what this draft would save. A word is saved when a compatible entry is there (one word
+    // can have several senses, and an entry of unknown source language matches any), a sentence by its key.
+    function isSaved(draft, targetLang) {
+      if (draft.kind === "word") return VOCAB.findHeadword(book.entries, draft.kind, draft.text, draft.sourceLanguage, targetLang).length > 0;
+      return book.keys.has(VOCAB.foldedKey(draft.kind, draft.text, targetLang));
     }
 
     // The first star reads the saved book and the target language, then keeps both up to date.
@@ -120,7 +128,7 @@
 
     function sync(star) {
       const draft = star.getDraft();
-      const on = !!draft && book.keys.has(VOCAB.foldedKey(draft.kind, draft.text, targetLanguage()));
+      const on = !!draft && isSaved(draft, targetLanguage());
       const label = tr(on ? "vocab.remove" : "vocab.add");
       star.btn.setAttribute("aria-pressed", on ? "true" : "false");
       star.btn.setAttribute("aria-label", label);
@@ -150,7 +158,14 @@
       const done = (res) => {
         star.pending = false;
         if (res && res.ok) {
-          if (res.action === "added") book.keys.add(key);
+          if (draft.kind === "word") {
+            // The message's answer is the truth; storage.onChanged then brings the whole book.
+            if (res.action === "added") book.entries = [VOCAB.makeEntry(draft), ...book.entries];
+            else if (res.action === "removed") {
+              const gone = new Set(VOCAB.findHeadword(book.entries, draft.kind, draft.text, draft.sourceLanguage, draft.targetLanguage));
+              book.entries = book.entries.filter((e) => !gone.has(e));
+            }
+          } else if (res.action === "added") book.keys.add(key);
           else if (res.action === "removed") book.keys.delete(key);
         } else {
           notify(star.surface, noticeFor(res));
