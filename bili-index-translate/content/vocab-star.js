@@ -137,7 +137,9 @@
     function sync(star) {
       const draft = star.getDraft();
       const on = !!draft && isSaved(draft, targetLanguage());
-      const label = tr(on ? "vocab.remove" : "vocab.add");
+      // A saved word's star opens the menu, so it is named for that; a saved sentence's star removes it.
+      const isWord = !!draft && draft.kind === "word";
+      const label = tr(on ? (isWord ? "vocab.menuLabel" : "vocab.remove") : "vocab.add");
       star.btn.setAttribute("aria-pressed", on ? "true" : "false");
       star.btn.setAttribute("aria-label", label);
       star.btn.title = label;

@@ -676,3 +676,15 @@ test("菜单所在的星标不在页面里了 (面板重建): 菜单跟着关闭
   stars.syncAll();
   assert.equal(menuEl(), null);
 });
+
+test("单词星标已亮时叫“生词本选项”(点它打开菜单), 句子星标已亮时仍叫“从生词本移除”", async () => {
+  const { stars, parent } = setup();
+  const card = stars.attachCardStar(parent, () => ({ card: { term: "lantern", meaning: "灯笼" }, deck: { sourceLang: "en-US" } }));
+  await settle();
+  assert.equal(card.getAttribute("aria-label"), "加入生词本");
+  card.click();
+  await settle();
+  assert.equal(card.getAttribute("aria-pressed"), "true");
+  assert.equal(card.getAttribute("aria-label"), "生词本选项");
+  assert.equal(card.getAttribute("aria-haspopup"), "menu");
+});

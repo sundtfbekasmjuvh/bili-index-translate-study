@@ -202,7 +202,7 @@ test.describe("生词本: 学习卡片星标", () => {
     await expect(star).toHaveAccessibleName("加入生词本");
     await star.click();
     await expect(star).toHaveAttribute("aria-pressed", "true");
-    await expect(star).toHaveAccessibleName("从生词本移除");
+    await expect(star).toHaveAccessibleName("生词本选项");
 
     const [word] = await entriesOf(serviceWorker);
     expect(word).toMatchObject({
