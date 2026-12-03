@@ -419,7 +419,7 @@
     actions.appendChild(mainSpeakBtn);
     actions.appendChild(mainCopyBtn);
     contextTriggerBtn = document.createElement("button");
-    contextTriggerBtn.className = "bit-study-trigger";
+    contextTriggerBtn.className = "bit-context-trigger";
     contextTriggerBtn.type = "button";
     contextTriggerBtn.title = tr("panel.contextStudyTitle");
     contextTriggerBtn.style.display = "none";

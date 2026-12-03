@@ -302,7 +302,8 @@ html[data-bit-theme="dark"] {
   color: var(--bit-reg-fg);
 }
 
-#bili-index-translate-panel .bit-study-trigger {
+#bili-index-translate-panel .bit-study-trigger,
+#bili-index-translate-panel .bit-context-trigger {
   all: unset;
   box-sizing: border-box;
   display: inline-flex;
@@ -321,13 +322,15 @@ html[data-bit-theme="dark"] {
   transition: all 0.14s ease;
 }
 
-#bili-index-translate-panel .bit-study-trigger:hover {
+#bili-index-translate-panel .bit-study-trigger:hover,
+#bili-index-translate-panel .bit-context-trigger:hover {
   border-color: var(--bit-accent-border);
   background: var(--bit-accent-soft);
   color: var(--bit-accent);
 }
 
-#bili-index-translate-panel .bit-study-trigger[data-active] {
+#bili-index-translate-panel .bit-study-trigger[data-active],
+#bili-index-translate-panel .bit-context-trigger[data-active] {
   border-color: var(--bit-accent);
   background: var(--bit-accent);
   color: #ffffff;
