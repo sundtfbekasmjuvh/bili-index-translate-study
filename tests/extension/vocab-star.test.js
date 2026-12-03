@@ -66,7 +66,14 @@ function installChrome(withStorage = true) {
 }
 installChrome();
 const bgVocab = require("../../bili-index-translate/bg/vocab.js");
-const handle = (msg) => (msg.type === "BILI_VOCAB_TOGGLE" ? bgVocab.vocabToggle(msg) : Promise.reject(new Error("unexpected " + msg.type)));
+const HANDLERS = {
+  BILI_VOCAB_TOGGLE: "vocabToggle",
+  BILI_VOCAB_ADD: "vocabAdd",
+  BILI_VOCAB_ADD_SENSE: "vocabAddSense",
+  BILI_VOCAB_ADD_CONTEXT: "vocabAddContext",
+  BILI_VOCAB_REMOVE_SENSE: "vocabRemoveSense"
+};
+const handle = (msg) => (HANDLERS[msg.type] ? bgVocab[HANDLERS[msg.type]](msg) : Promise.reject(new Error("unexpected " + msg.type)));
 
 require("../../bili-index-translate/content/vocab-star.js");
 
@@ -275,10 +282,11 @@ test("学习卡片星标: 每张卡一个, 流式输出中不可用, 存完整�
   assert.equal(e.sourceLanguage, "en-US");
   assert.equal(e.targetLanguage, "中文");
 
-  a.click();
+  assert.deepEqual(sent.map((m) => m.type), ["BILI_VOCAB_ADD"], "a word is saved with BILI_VOCAB_ADD, not a toggle");
+  a.click(); // already saved: the menu opens, nothing is removed by the click itself
   await settle();
-  assert.equal(stored().length, 0);
-  assert.equal(a.getAttribute("aria-pressed"), "false");
+  assert.equal(stored().length, 1);
+  assert.ok(doc.querySelector(".bit-vocab-menu"));
 });
 
 test("面板重建后 (界面语言改变) 旧的星标按钮被丢弃, 不再更新", async () => {
@@ -336,7 +344,7 @@ test("第 1 版的书写成第 2 版时配额不够: 提示 noRoomForUpgrade 的
   assert.equal(local.vocabulary, v1);
 });
 
-test("单词星标按词头相容判断亮不亮: 来源语言相同或未知亮, 不同的语言不亮; 点一下移除这个词的全部义项", async () => {
+test("单词星标按词头相容判断亮不亮: 来源语言相同或未知亮, 不同的语言不亮; 已亮的点开菜单, 在菜单里移除一个义项", async () => {
   const { stars, parent } = setup();
   local.vocabulary = V.makeStore([
     V.makeEntry({ ...V.forStudyCard({ term: "Gift", meaning: "毒" }, { sourceLang: "de" }, "中文") }, "de1", "2026-01-01T00:00:00.000Z"),
@@ -353,11 +361,318 @@ test("单词星标按词头相容判断亮不亮: 来源语言相同或未知亮
   assert.equal(key.getAttribute("aria-pressed"), "true");
   key.click();
   await settle();
-  assert.deepEqual(stored().map((e) => e.id), ["de1"]);
-  assert.equal(key.getAttribute("aria-pressed"), "false");
+  assert.equal(stored().length, 3, "点星标只是打开菜单, 不删任何东西");
+  const rows = doc.querySelectorAll(".bit-vocab-menu-item").filter((b) => b.textContent === "移除");
+  assert.equal(rows.length, 2);
+  rows[0].click();
+  await settle();
+  assert.deepEqual(sent.map((m) => m.type), ["BILI_VOCAB_REMOVE_SENSE"]);
+  assert.equal(stored().length, 2, "只删点的那一条");
+  assert.ok(stored().some((e) => e.id === "de1"));
   english.click();
   await settle();
   assert.equal(english.getAttribute("aria-pressed"), "true");
   assert.equal(german.getAttribute("aria-pressed"), "true");
+  assert.equal(stored().length, 3);
+});
+
+// ---- 单词星标的菜单 --------------------------------------------------------------------------------------------
+
+const CTX = { text: "She unlocked the door with her key.", start: 29, end: 32, evidence: ["unlocked the door"] };
+const wordCard = (term, meaning, sourceLang = "en") => () => ({ card: { term, meaning }, deck: { sourceLang } });
+const savedSense = (id, term, meaning, contexts = 0) => {
+  const e = V.makeEntry(V.forStudyCard({ term, meaning }, { sourceLang: "en" }, "中文"), id, "2026-01-01T00:00:00.000Z");
+  for (let i = 0; i < contexts; i++) e.contexts.push(V.makeContext({ text: "sentence " + i, start: 0, end: 3, evidence: [] }));
+  return e;
+};
+const menuEl = () => doc.querySelector(".bit-vocab-menu");
+const rowsOf = () => doc.querySelectorAll(".bit-vocab-menu-item");
+const rowTexts = () => rowsOf().map((b) => b.textContent);
+const rowByText = (text, n = 0) => rowsOf().filter((b) => b.textContent === text)[n];
+const key = (el, k, init = {}) => el.dispatch("keydown", { key: k, ...init });
+
+test("单词星标未亮、卡片不带原句: 一点就存, 发 BILI_VOCAB_ADD, 不弹菜单", async () => {
+  const { stars, parent } = setup();
+  const btn = stars.attachCardStar(parent, wordCard("key", "钥匙"));
+  await settle();
+  btn.click();
+  await settle();
+  assert.deepEqual(sent.map((m) => m.type), ["BILI_VOCAB_ADD"]);
+  assert.equal("context" in sent[0], false);
+  assert.equal(stored().length, 1);
+  assert.equal(menuEl(), null);
+  assert.equal(btn.getAttribute("aria-pressed"), "true");
+});
+
+test("getContext 返回 null 或坏数据时按没有原句处理", async () => {
+  const { stars, parent } = setup();
+  const a = stars.attachCardStar(parent, wordCard("key", "钥匙"), () => null);
+  const b = stars.attachCardStar(parent, wordCard("door", "门"), () => ({ text: "x", start: 5, end: 9 }));
+  await settle();
+  a.click();
+  b.click();
+  await settle();
+  assert.deepEqual(sent.map((m) => m.type), ["BILI_VOCAB_ADD", "BILI_VOCAB_ADD"]);
+  assert.equal(menuEl(), null);
   assert.equal(stored().length, 2);
+});
+
+test("单词星标未亮、卡片带原句: 弹二选一; 只存这个意思不带原句", async () => {
+  const { stars, parent } = setup();
+  const btn = stars.attachCardStar(parent, wordCard("key", "钥匙"), () => CTX);
+  await settle();
+  btn.click();
+  await settle();
+  assert.equal(sent.length, 0, "还没选就不发消息");
+  assert.equal(stored().length, 0);
+  assert.equal(menuEl().getAttribute("role"), "menu");
+  assert.deepEqual(rowTexts(), ["只存这个意思", "连同原句保存"]);
+  assert.ok(rowsOf().every((b) => b.getAttribute("role") === "menuitem"));
+  assert.equal(btn.getAttribute("aria-expanded"), "true");
+  rowByText("只存这个意思").click();
+  await settle();
+  assert.deepEqual(sent.map((m) => m.type), ["BILI_VOCAB_ADD"]);
+  assert.equal("context" in sent[0], false);
+  assert.equal(stored().length, 1);
+  assert.equal(stored()[0].contexts.length, 0);
+  assert.equal(menuEl(), null, "选完菜单关闭");
+  assert.equal(doc.activeElement, btn, "焦点回到星标");
+});
+
+test("单词星标未亮、卡片带原句: 连同原句保存带 context", async () => {
+  const { stars, parent } = setup();
+  const btn = stars.attachCardStar(parent, wordCard("key", "钥匙"), () => CTX);
+  await settle();
+  btn.click();
+  rowByText("连同原句保存").click();
+  await settle();
+  assert.deepEqual(sent.map((m) => m.type), ["BILI_VOCAB_ADD"]);
+  assert.deepEqual(sent[0].context, { ...CTX });
+  assert.equal(stored().length, 1);
+  assert.equal(stored()[0].contexts.length, 1);
+  assert.equal(stored()[0].contexts[0].text, CTX.text);
+});
+
+test("已亮: 菜单每个义项一行 (释义前 40 字, 原句数), 各有移除, 只删点的那一条; 没有原句时没有加原句和连同原句项", async () => {
+  const { stars, parent } = setup();
+  local.vocabulary = V.makeStore([savedSense("a", "key", "钥匙", 2), savedSense("b", "key", "关".repeat(50)), savedSense("c", "door", "门")]);
+  const btn = stars.attachCardStar(parent, wordCard("key", "新释义"));
+  await settle();
+  assert.equal(btn.getAttribute("aria-pressed"), "true");
+  btn.click();
+  await settle();
+  assert.equal(sent.length, 0, "点亮着的星标只开菜单");
+  assert.equal(stored().length, 3);
+  const labels = doc.querySelectorAll(".bit-vocab-menu-label").map((l) => l.textContent);
+  assert.deepEqual(labels, ["关".repeat(40) + "…", "钥匙 · 原句 2 句"].sort((x, y) => (labels.indexOf(x) < labels.indexOf(y) ? -1 : 1)));
+  assert.equal(labels.length, 2, "只有这个词的义项, door 不在");
+  assert.deepEqual(rowTexts(), ["移除", "移除", "另存为新意思"]);
+  const groups = doc.querySelectorAll(".bit-vocab-menu-sense");
+  assert.ok(groups.every((g) => g.getAttribute("role") === "group" && g.getAttribute("aria-label")));
+
+  // 第二个点 "钥匙" 那组的移除
+  const keyGroup = groups.find((g) => g.getAttribute("aria-label").startsWith("钥匙"));
+  keyGroup.querySelectorAll(".bit-vocab-menu-item")[0].click();
+  await settle();
+  assert.deepEqual(sent.map((m) => [m.type, m.id]), [["BILI_VOCAB_REMOVE_SENSE", "a"]]);
+  assert.deepEqual(stored().map((e) => e.id).sort(), ["b", "c"]);
+  assert.equal(btn.getAttribute("aria-pressed"), "true", "还有一个义项, 星标仍亮");
+
+  btn.click();
+  rowByText("移除").click();
+  await settle();
+  assert.deepEqual(stored().map((e) => e.id), ["c"]);
+  assert.equal(btn.getAttribute("aria-pressed"), "false");
+});
+
+test("已亮、卡片带原句: 每个义项多一行 '把本句加到这个意思'; 加原句和 exists / 满 5 句的提示", async () => {
+  const { stars, parent, notices } = setup();
+  local.vocabulary = V.makeStore([savedSense("a", "key", "钥匙"), savedSense("b", "key", "关键的", 5)]);
+  const btn = stars.attachCardStar(parent, wordCard("key", "新释义"), () => CTX);
+  await settle();
+  btn.click();
+  assert.deepEqual(rowTexts(), ["移除", "把本句加到这个意思", "移除", "把本句加到这个意思", "另存为新意思", "另存为新意思（连同原句）"]);
+  const groups = doc.querySelectorAll(".bit-vocab-menu-sense");
+  const first = groups.find((g) => g.getAttribute("aria-label").startsWith("钥匙"));
+  const full = groups.find((g) => g.getAttribute("aria-label").startsWith("关键的"));
+  first.querySelectorAll(".bit-vocab-menu-item")[1].click();
+  await settle();
+  assert.deepEqual(sent.map((m) => [m.type, m.id]), [["BILI_VOCAB_ADD_CONTEXT", "a"]]);
+  assert.equal(stored().find((e) => e.id === "a").contexts.length, 1);
+  assert.deepEqual(notices, []);
+
+  btn.click();
+  doc.querySelectorAll(".bit-vocab-menu-sense").find((g) => g.getAttribute("aria-label").startsWith("钥匙 ")).querySelectorAll(".bit-vocab-menu-item")[1].click();
+  await settle();
+  assert.deepEqual(notices.pop(), ["study", I18N.translate("zh-CN", "vocab.contextExists")], "同一句再加一次");
+
+  btn.click();
+  doc.querySelectorAll(".bit-vocab-menu-sense").find((g) => g.getAttribute("aria-label").startsWith("关键的")).querySelectorAll(".bit-vocab-menu-item")[1].click();
+  await settle();
+  assert.deepEqual(notices, [["study", "这个意思已经存满 5 句原句了。"]]);
+  assert.equal(stored().find((e) => e.id === "b").contexts.length, 5);
+  assert.ok(full);
+});
+
+test("另存为新意思: 不带原句 / 连同原句; 释义相同时提示这个意思已经存过了", async () => {
+  const { stars, parent, notices } = setup();
+  local.vocabulary = V.makeStore([savedSense("a", "key", "钥匙")]);
+  const btn = stars.attachCardStar(parent, wordCard("key", "关键的"), () => CTX);
+  await settle();
+  btn.click();
+  rowByText("另存为新意思").click();
+  await settle();
+  assert.deepEqual(sent.map((m) => m.type), ["BILI_VOCAB_ADD_SENSE"]);
+  assert.equal("context" in sent[0], false);
+  assert.deepEqual(stored().map((e) => e.meaning).sort(), ["关键的", "钥匙"]);
+  assert.equal(stored().find((e) => e.meaning === "关键的").contexts.length, 0);
+
+  // 释义相同: exists
+  btn.click();
+  rowByText("另存为新意思（连同原句）").click();
+  await settle();
+  assert.equal(sent[1].type, "BILI_VOCAB_ADD_SENSE");
+  assert.deepEqual(sent[1].context, { ...CTX });
+  assert.equal(stored().length, 2);
+  assert.deepEqual(notices, [["study", "这个意思已经存过了。"]]);
+
+  // 第三个意思带原句
+  const other = stars.attachCardStar(parent, wordCard("key", "开关", "en"), () => CTX);
+  await settle();
+  other.click();
+  rowByText("另存为新意思（连同原句）").click();
+  await settle();
+  assert.equal(stored().length, 3);
+  assert.equal(stored().find((e) => e.meaning === "开关").contexts.length, 1);
+  assert.equal(I18N.translate("en", "vocab.exists"), "This meaning is already saved.");
+  assert.match(I18N.translate("en", "vocab.contextsFull", 5), /5/);
+});
+
+test("菜单键盘: 方向键移动焦点 (循环), Enter 或空格执行, Esc 关闭并把焦点还给星标", async () => {
+  const { stars, parent } = setup();
+  local.vocabulary = V.makeStore([savedSense("a", "key", "钥匙"), savedSense("b", "key", "关键的")]);
+  const btn = stars.attachCardStar(parent, wordCard("key", "x"), () => CTX);
+  await settle();
+  btn.click();
+  const rows = rowsOf();
+  assert.equal(rows.length, 6);
+  assert.equal(doc.activeElement, rows[0], "打开后焦点在第一项");
+  assert.ok(rows.every((r) => r.getAttribute("tabindex") === "-1"));
+
+  key(rows[0], "ArrowDown");
+  assert.equal(doc.activeElement, rows[1]);
+  key(rows[1], "ArrowUp");
+  key(rows[0], "ArrowUp");
+  assert.equal(doc.activeElement, rows[5], "从第一项再往上回到最后一项");
+  key(rows[5], "ArrowDown");
+  assert.equal(doc.activeElement, rows[0]);
+  key(rows[0], "End");
+  assert.equal(doc.activeElement, rows[5]);
+  key(rows[5], "Home");
+  assert.equal(doc.activeElement, rows[0]);
+
+  // Esc: 关闭, 不发消息, 焦点回星标
+  key(rows[0], "Escape");
+  assert.equal(menuEl(), null);
+  assert.equal(doc.activeElement, btn);
+  assert.equal(sent.length, 0);
+  assert.equal(btn.getAttribute("aria-expanded"), "false");
+
+  // Enter 在 "移除" 上执行 (第 1 个义项)
+  btn.click();
+  const target = rowsOf()[0];
+  const first = doc.querySelectorAll(".bit-vocab-menu-sense")[0].getAttribute("aria-label");
+  key(target, "Enter");
+  await settle();
+  assert.deepEqual(sent.map((m) => m.type), ["BILI_VOCAB_REMOVE_SENSE"]);
+  assert.equal(stored().length, 1);
+  assert.equal(stored().some((e) => first.startsWith(e.meaning)), false);
+  assert.equal(menuEl(), null);
+
+  // 空格执行 (剩一个义项: 移除, 把本句加到这个意思, 另存为新意思, 另存为新意思（连同原句）)
+  btn.click();
+  const last = rowsOf();
+  assert.equal(last.length, 4);
+  key(last[0], "End");
+  assert.equal(doc.activeElement, last[3]);
+  key(last[3], "ArrowUp");
+  key(last[2], "ArrowUp");
+  assert.equal(doc.activeElement, last[1]);
+  key(last[1], " ");
+  await settle();
+  assert.equal(sent[1].type, "BILI_VOCAB_ADD_CONTEXT");
+  assert.equal(stored()[0].contexts.length, 1);
+});
+
+test("菜单关闭: 点菜单外面关闭 (只认真实事件); 再点星标也关闭; 点菜单里面不关", async () => {
+  const { stars, parent } = setup();
+  local.vocabulary = V.makeStore([savedSense("a", "key", "钥匙")]);
+  const btn = stars.attachCardStar(parent, wordCard("key", "x"));
+  const outside = doc.createElement("div");
+  doc.body.appendChild(outside);
+  await settle();
+  btn.click();
+  assert.ok(menuEl());
+  doc.dispatch("mousedown", { target: menuEl(), isTrusted: true });
+  doc.dispatch("mousedown", { target: btn, isTrusted: true });
+  doc.dispatch("mousedown", { target: outside, isTrusted: false });
+  assert.ok(menuEl(), "里面、星标、合成事件都不关");
+  doc.dispatch("mousedown", { target: outside, isTrusted: true });
+  assert.equal(menuEl(), null);
+  assert.equal(doc.listeners.get("mousedown").length, 0, "关闭后不再监听");
+
+  btn.click();
+  assert.ok(menuEl());
+  btn.click();
+  assert.equal(menuEl(), null);
+  assert.equal(sent.length, 0);
+  assert.equal(stored().length, 1);
+});
+
+test("合成事件 (isTrusted 为 false) 不起作用: 星标不开菜单不发消息, 菜单项点击和按键都不执行", async () => {
+  const { stars, parent } = setup();
+  local.vocabulary = V.makeStore([savedSense("a", "key", "钥匙")]);
+  const btn = stars.attachCardStar(parent, wordCard("key", "x"), () => CTX);
+  const fresh = stars.attachCardStar(parent, wordCard("door", "门"));
+  await settle();
+  btn.click({ isTrusted: false });
+  fresh.click({ isTrusted: false });
+  assert.equal(menuEl(), null);
+  assert.equal(sent.length, 0);
+
+  btn.click();
+  const rows = rowsOf();
+  rows[0].click({ isTrusted: false });
+  key(rows[0], "Enter", { isTrusted: false });
+  key(rows[0], "Escape", { isTrusted: false });
+  key(rows[0], "ArrowDown", { isTrusted: false });
+  await settle();
+  assert.ok(menuEl(), "菜单还开着");
+  assert.equal(doc.activeElement, rows[0], "焦点没动");
+  assert.equal(sent.length, 0);
+  assert.equal(stored().length, 1);
+  assert.equal(stored()[0].id, "a");
+});
+
+test("菜单文字用 textContent: 释义里的标记当普通文字显示, 源码不用 innerHTML", async () => {
+  const { stars, parent } = setup();
+  local.vocabulary = V.makeStore([savedSense("a", "key", "<img src=x onerror=alert(1)>")]);
+  const btn = stars.attachCardStar(parent, wordCard("key", "x"));
+  await settle();
+  btn.click();
+  assert.equal(doc.querySelector(".bit-vocab-menu-label").textContent, "<img src=x onerror=alert(1)>");
+  assert.equal(doc.querySelectorAll("img").length, 0);
+  assert.equal(require("node:fs").readFileSync(require.resolve("../../bili-index-translate/content/vocab-star.js"), "utf8").includes("innerHTML"), false);
+});
+
+test("菜单所在的星标不在页面里了 (面板重建): 菜单跟着关闭", async () => {
+  const { stars, parent } = setup();
+  local.vocabulary = V.makeStore([savedSense("a", "key", "钥匙")]);
+  const btn = stars.attachCardStar(parent, wordCard("key", "x"));
+  await settle();
+  btn.click();
+  assert.ok(menuEl());
+  parent.remove();
+  stars.syncAll();
+  assert.equal(menuEl(), null);
 });

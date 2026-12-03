@@ -145,10 +145,13 @@ function renderList(visible) {
     t.textContent = snippet(d.text, 140);
     open.appendChild(kind);
     open.appendChild(t);
-    if (d.meaning) {
+    // The meaning tells apart the several senses saved for one word; the sentence count says what each one has.
+    const nContexts = Array.isArray(entry.contexts) ? entry.contexts.length : 0;
+    const meaningLine = [d.meaning ? snippet(d.meaning, 200) : "", nContexts > 0 ? tr("vocab.menuContexts", nContexts) : ""].filter(Boolean).join(" · ");
+    if (meaningLine) {
       const m = document.createElement("span");
       m.className = "m";
-      m.textContent = snippet(d.meaning, 200);
+      m.textContent = meaningLine;
       open.appendChild(m);
     }
 
@@ -202,6 +205,55 @@ function addRow(dl, label, value) {
   dl.appendChild(dd);
 }
 
+// A saved sentence as pieces of text: the chosen word in bold (<b>) and the clue phrases highlighted (<mark>).
+// A position outside the text, or a clue that is not found in it, simply marks nothing: the sentence is shown as it is.
+function contextNode(context) {
+  const text = String(context.text);
+  const marks = [];
+  const evidence = Array.isArray(context.evidence) ? context.evidence : [];
+  for (const phrase of evidence) {
+    if (typeof phrase !== "string" || phrase === "") continue;
+    const at = text.indexOf(phrase);
+    if (at >= 0) marks.push([at, at + phrase.length]);
+  }
+  const hasBold = Number.isInteger(context.start) && Number.isInteger(context.end) && context.start >= 0 && context.start < context.end && context.end <= text.length;
+  const bold = hasBold ? [context.start, context.end] : null;
+  const cuts = new Set([0, text.length]);
+  for (const [a, b] of marks) {
+    cuts.add(a);
+    cuts.add(b);
+  }
+  if (bold) {
+    cuts.add(bold[0]);
+    cuts.add(bold[1]);
+  }
+  const points = Array.from(cuts).sort((x, y) => x - y);
+  const line = document.createElement("div");
+  line.className = "ctx";
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const piece = text.slice(a, b);
+    const isBold = !!bold && a >= bold[0] && b <= bold[1];
+    const isMark = marks.some(([x, y]) => a >= x && b <= y);
+    let node;
+    if (isBold) {
+      node = document.createElement("b");
+      node.textContent = piece;
+    } else {
+      node = document.createElement("span");
+      node.textContent = piece;
+    }
+    if (isMark) {
+      const mark = document.createElement("mark");
+      mark.appendChild(node);
+      node = mark;
+    }
+    line.appendChild(node);
+  }
+  return line;
+}
+
 function renderDetail(entry) {
   const body = $("detailBody");
   body.textContent = "";
@@ -250,6 +302,15 @@ function renderDetail(entry) {
     }
     addRow(dl, tr("vocab.d.example"), wrap);
   }
+  const contexts = Array.isArray(entry.contexts) ? entry.contexts.filter((c) => c && typeof c.text === "string" && c.text !== "") : [];
+  if (contexts.length > 0) {
+    const wrap = document.createElement("div");
+    wrap.className = "contexts";
+    for (const c of contexts) wrap.appendChild(contextNode(c));
+    addRow(dl, tr("vocab.d.contexts"), wrap);
+  }
+  const review = entry.review;
+  if (review && review.right + review.wrong > 0) addRow(dl, tr("vocab.d.review"), tr("vocab.reviewCount", review.right, review.wrong));
   addRow(dl, tr("vocab.d.source"), d.sourceLanguage);
   addRow(dl, tr("vocab.d.target"), d.targetLanguage);
   let added = entry.addedAt;

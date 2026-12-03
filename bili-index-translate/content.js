@@ -1744,7 +1744,8 @@
     tr,
     VOCAB: globalThis.BiliVocab,
     makeIcon,
-    notify: showSpeechNotice
+    notify: showSpeechNotice,
+    fromReader
   });
 
   const { startRegionSnip, cancelRegionSnip } = globalThis.BiliContent.snip.create({

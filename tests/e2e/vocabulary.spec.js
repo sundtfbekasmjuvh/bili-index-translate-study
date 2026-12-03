@@ -229,9 +229,64 @@ test.describe("生词本: 学习卡片星标", () => {
     await page.keyboard.press("1");
     await expect(study.locator(".bit-term")).toHaveText("expedition");
     await expect(study.locator(".bit-star-btn")).toHaveAttribute("aria-pressed", "true");
+    // A saved word's star opens a menu; removing is one of its rows.
     await study.locator(".bit-star-btn").click();
+    await study.getByRole("menuitem", { name: /^移除/ }).click();
     await expect(study.locator(".bit-star-btn")).toHaveAttribute("aria-pressed", "false");
     expect((await entriesOf(serviceWorker)).map((e) => e.text)).toEqual(["persevered"]);
+  });
+
+  test("同一个词两个释义: 第一次一点就存, 第二次在菜单里另存为新意思, 生词本里有两条, 再在菜单里移除一条", async ({ page, context, extensionId, upstream, serviceWorker }) => {
+    const deck = (meaning) =>
+      JSON.stringify({
+        mode: "word",
+        sourceLang: "en-US",
+        grammarNote: "",
+        cards: [{ term: "key", surface: "", reading: "/kiː/", pos: "n.", register: "", meaning, nuance: "", memoryAid: "", collocations: [], example: { source: "A key.", target: "一把钥匙。" } }]
+      });
+    upstream.override("study", { reply: deck("钥匙") });
+    upstream.override("study", { reply: deck("关键的") });
+
+    const study = page.locator("#bili-index-study-panel");
+    const star = study.locator(".bit-star-btn");
+    await dragSelect(page, "#p-word");
+    await expect(page.locator("#bili-index-translate-panel .bit-foot")).toContainText("S 词卡");
+    await page.keyboard.press("s");
+    await expect(study.locator(".bit-term")).toHaveText("key");
+    await expect(study.locator(".bit-meaning-box")).toHaveText("钥匙");
+    await expect(star).toBeEnabled();
+    await star.click();
+    await expect(star).toHaveAttribute("aria-pressed", "true");
+    expect((await entriesOf(serviceWorker)).map((e) => e.meaning)).toEqual(["钥匙"]);
+
+    // The second card has another meaning of the same word.
+    await page.keyboard.press("s");
+    await dragSelect(page, "#p-second");
+    await expect(page.locator("#bili-index-translate-panel .bit-foot")).toContainText("S 词卡");
+    await page.keyboard.press("s");
+    await expect(study.locator(".bit-meaning-box")).toHaveText("关键的");
+    await expect(star).toHaveAttribute("aria-pressed", "true");
+    await star.click();
+    await expect(study.getByRole("menu")).toBeVisible();
+    await expect(study.getByRole("menuitem", { name: /^移除/ })).toHaveCount(1);
+    await study.getByRole("menuitem", { name: "另存为新意思", exact: true }).click();
+    await expect(study.getByRole("menu")).toHaveCount(0);
+    await expect.poll(async () => (await entriesOf(serviceWorker)).length).toBe(2);
+    expect((await entriesOf(serviceWorker)).map((e) => e.meaning).sort()).toEqual(["关键的", "钥匙"]);
+
+    const vocab = await openVocabulary(context, extensionId);
+    await expect(vocab.locator("#list li")).toHaveCount(2);
+    await expect(vocab.locator("#list")).toContainText("钥匙");
+    await expect(vocab.locator("#list")).toContainText("关键的");
+    await vocab.close();
+
+    // Remove one sense from the menu; the other one stays.
+    await star.click();
+    await expect(study.getByRole("menuitem", { name: /^移除/ })).toHaveCount(2);
+    await study.getByRole("menuitem", { name: /^移除.*关键的/ }).click();
+    await expect.poll(async () => (await entriesOf(serviceWorker)).length).toBe(1);
+    expect((await entriesOf(serviceWorker)).map((e) => e.meaning)).toEqual(["钥匙"]);
+    await expect(star).toHaveAttribute("aria-pressed", "true");
   });
 
   test("划词面板和学习卡片的星标互不影响 (一个存句子, 一个存单词)", async ({ page, serviceWorker }) => {
