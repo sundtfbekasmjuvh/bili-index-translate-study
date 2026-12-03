@@ -688,3 +688,18 @@ test("单词星标已亮时叫“生词本选项”(点它打开菜单), 句子�
   assert.equal(card.getAttribute("aria-label"), "生词本选项");
   assert.equal(card.getAttribute("aria-haspopup"), "menu");
 });
+
+test("另存为新意思后再开菜单: 存储通知先到、回复后到时, 新义项只列一次 (不重复)", async () => {
+  const { stars, parent } = setup();
+  local.vocabulary = V.makeStore([savedSense("a", "key", "钥匙")]);
+  const btn = stars.attachCardStar(parent, wordCard("key", "关键的"));
+  await settle();
+  btn.click();
+  rowByText("另存为新意思").click();
+  await settle();
+  assert.equal(stored().length, 2);
+  btn.click();
+  await settle();
+  assert.deepEqual(rowTexts(), ["移除", "移除", "另存为新意思"]);
+  assert.equal(doc.querySelectorAll(".bit-vocab-menu-label").length, 2);
+});
