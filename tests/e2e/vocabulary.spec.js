@@ -4,7 +4,7 @@
 // 满了 / 只读时的提示, 生词本页面 (列表, 搜索, 详情, 按筛选导出, 删除所选, 清空要确认, 条数和上限提示),
 // 右键菜单 "打开生词本" 和设置页的链接. 存储在 chrome.storage.local 的 "vocabulary", 只由后台写入.
 const fs = require("fs");
-const { test, expect, dragSelect, clickContextMenu } = require("./fixtures");
+const { test, expect, dragSelect, clickContextMenu, requestsOf } = require("./fixtures");
 
 const SENTENCE = "The expedition persevered toward the summit despite the storm.";
 const TRANSLATION = "译文：" + SENTENCE;
@@ -237,24 +237,40 @@ test.describe("生词本: 学习卡片星标", () => {
   });
 
   test("同一个词两个释义: 第一次一点就存, 第二次在菜单里另存为新意思, 生词本里有两条, 再在菜单里移除一条", async ({ page, context, extensionId, upstream, serviceWorker }) => {
-    // One deck with two cards for the same word and two meanings; the number keys page between them.
-    const card = (meaning) => ({ term: "key", surface: "", reading: "/kiː/", pos: "n.", register: "", meaning, nuance: "", memoryAid: "", collocations: [], example: { source: "A key.", target: "一把钥匙。" } });
-    upstream.override("study", { reply: JSON.stringify({ mode: "sentence", sourceLang: "en-US", grammarNote: "", cards: [card("钥匙"), card("关键的")] }) });
+    // Two study requests (two selections) that both explain "key", each with another meaning. A deck keeps one card
+    // per term, so the two meanings have to come from two decks.
+    const deck = (meaning) =>
+      JSON.stringify({
+        mode: "word",
+        sourceLang: "en-US",
+        grammarNote: "",
+        cards: [{ term: "key", surface: "", reading: "/kiː/", pos: "n.", register: "", meaning, nuance: "", memoryAid: "", collocations: [], example: { source: "A key.", target: "一把钥匙。" } }]
+      });
+    upstream.override("study", { reply: deck("钥匙") });
+    upstream.override("study", { reply: deck("关键的") });
 
-    await translateSentence(page);
+    const panel = page.locator("#bili-index-translate-panel");
     const study = page.locator("#bili-index-study-panel");
     const star = study.locator(".bit-star-btn");
+    await dragSelect(page, "#p-word");
+    await expect(panel.locator(".bit-foot")).toContainText("S 词卡");
     await page.keyboard.press("s");
-    await expect(study.locator(".bit-term")).toHaveText("key");
     await expect(study.locator(".bit-meaning-box")).toHaveText("钥匙");
     await expect(star).toBeEnabled();
     await star.click();
     await expect(star).toHaveAttribute("aria-pressed", "true");
     expect((await entriesOf(serviceWorker)).map((e) => e.meaning)).toEqual(["钥匙"]);
 
-    // The second card has another meaning of the same word: its star is lit, and the menu saves it separately.
-    await page.keyboard.press("2");
+    // Close both panels, then a second selection: its card is another meaning of the same word.
+    await page.keyboard.press("Escape");
+    await expect(study).not.toHaveAttribute("data-open", "");
+    await expect(panel).not.toHaveAttribute("data-open", "");
+    await dragSelect(page, "#p-second");
+    await expect(panel.locator(".bit-foot")).toContainText("S 词卡");
+    await page.keyboard.press("s");
+    await expect(study).toHaveAttribute("data-open", "");
     await expect(study.locator(".bit-meaning-box")).toHaveText("关键的");
+    expect(requestsOf(upstream, "study")).toHaveLength(2);
     await expect(star).toHaveAttribute("aria-pressed", "true");
     await star.click();
     await expect(study.getByRole("menu")).toBeVisible();
