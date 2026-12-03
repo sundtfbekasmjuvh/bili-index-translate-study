@@ -237,7 +237,8 @@
         star.pending = false;
         if (res && res.ok) {
           if (res.action === "exists") notify(star.surface, tr(msg.type === "BILI_VOCAB_ADD_CONTEXT" ? "vocab.contextExists" : "vocab.exists"));
-          else if (res.action === "added" && res.id && draft) book.entries = [VOCAB.makeEntry(draft, res.id), ...book.entries];
+          // The storage change usually arrives before this reply and has the new entry already: add it only once.
+          else if (res.action === "added" && res.id && draft && !book.entries.some((e) => e.id === res.id)) book.entries = [VOCAB.makeEntry(draft, res.id), ...book.entries];
           else if (res.action === "removed" && msg.type === "BILI_VOCAB_REMOVE_SENSE") book.entries = book.entries.filter((e) => e.id !== msg.id);
         } else {
           notify(star.surface, noticeFor(res));
