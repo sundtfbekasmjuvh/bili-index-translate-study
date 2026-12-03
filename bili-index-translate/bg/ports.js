@@ -5,13 +5,13 @@
 "use strict";
 const isNode = typeof module !== "undefined" && module.exports;
 const { tr, MAX_LEN, getSettings, stripSlashes, resolveStudyModel, lruGet, volatileStudyCache, lruSet, DEFAULTS, volatileTranslateCache, isIndexModelOrHost, sourceSetting } = isNode ? require("./core.js") : root.BiliBg.core;
-const { matchGlossaryHits, glossarySignature, attachIndexTemplateKwargs, buildStudyMessages, buildTranslateMessages } = isNode ? require("./prompts.js") : root.BiliBg.prompts;
+const { matchGlossaryHits, glossarySignature, attachIndexTemplateKwargs, buildStudyMessages, buildTranslateMessages, cleanStudyContext, studyContextKey } = isNode ? require("./prompts.js") : root.BiliBg.prompts;
 const { extractPartialStudyDeck, parseStudyCardJson } = isNode ? require("./cards.js") : root.BiliBg.cards;
 const { textEngine, textOnlyUnsupported, engineTranslate } = isNode ? require("./engines.js") : root.BiliBg.engines;
 const { runChatStream, readChatContent, callChatCompletion, streamTranslation, streamVisionTranslation, streamImmersiveBatch } = isNode ? require("./chat.js") : root.BiliBg.chat;
 const { streamAnnotateBatch } = isNode ? require("./annotate-mode.js") : root.BiliBg.annotateMode;
 
-async function streamStudyCard(text, modelOverride, onPartial, externalSignal) {
+async function streamStudyCard(text, modelOverride, onPartial, externalSignal, rawContext) {
   text = String(text || "").trim();
   if (!text) return { ok: false, status: 0, body: tr("bg.nothingToAnalyze") };
   if (text.length > MAX_LEN) return { ok: false, status: 0, body: tr("bg.tooLong", MAX_LEN) };
@@ -22,7 +22,8 @@ async function streamStudyCard(text, modelOverride, onPartial, externalSignal) {
   const base = stripSlashes(s.base);
   const activeModel = resolveStudyModel(s.model, modelOverride);
   const hits = matchGlossaryHits(s.glossary, text);
-  const cacheKey = activeModel + "|" + s.target + "|" + sourceSetting(s) + "|" + base + "|" + glossarySignature(hits) + "|" + text;
+  const context = cleanStudyContext(rawContext, text);
+  const cacheKey = activeModel + "|" + s.target + "|" + sourceSetting(s) + "|" + base + "|" + glossarySignature(hits) + "|" + text + studyContextKey(context);
   const hit = lruGet(volatileStudyCache, cacheKey);
   if (hit) {
     return { ok: true, deck: hit.deck, model: hit.model, via: hit.via, cached: true };
@@ -34,7 +35,7 @@ async function streamStudyCard(text, modelOverride, onPartial, externalSignal) {
       stream: true,
       temperature: 0.2,
       max_tokens: 1100,
-      messages: buildStudyMessages(text, s.target, hits, s.source)
+      messages: buildStudyMessages(text, s.target, hits, s.source, context)
     },
     activeModel,
     base
@@ -100,7 +101,7 @@ async function translate(text) {
   return { ok: true, ...out };
 }
 
-async function generateStudyCard(text, modelOverride) {
+async function generateStudyCard(text, modelOverride, rawContext) {
   text = String(text || "").trim();
   if (!text) return { ok: false, status: 0, body: tr("bg.nothingToAnalyze") };
   if (text.length > MAX_LEN) return { ok: false, status: 0, body: tr("bg.tooLong", MAX_LEN) };
@@ -111,11 +112,12 @@ async function generateStudyCard(text, modelOverride) {
   const base = stripSlashes(s.base);
   const activeModel = resolveStudyModel(s.model, modelOverride);
   const hits = matchGlossaryHits(s.glossary, text);
-  const cacheKey = activeModel + "|" + s.target + "|" + sourceSetting(s) + "|" + base + "|" + glossarySignature(hits) + "|" + text;
+  const context = cleanStudyContext(rawContext, text);
+  const cacheKey = activeModel + "|" + s.target + "|" + sourceSetting(s) + "|" + base + "|" + glossarySignature(hits) + "|" + text + studyContextKey(context);
   const hit = lruGet(volatileStudyCache, cacheKey);
   if (hit) return { ok: true, ...hit, cached: true };
 
-  const res = await callChatCompletion(buildStudyMessages(text, s.target, hits, s.source), s, 0.2, activeModel, 1100, { retry: true });
+  const res = await callChatCompletion(buildStudyMessages(text, s.target, hits, s.source, context), s, 0.2, activeModel, 1100, { retry: true });
   if (!res.ok) return res;
 
   const deck = parseStudyCardJson(res.content, text, s.source);
@@ -161,7 +163,7 @@ const STREAM_PORTS = {
     start: "START_STUDY_STREAM",
     progress: "PARTIAL",
     done: "DONE",
-    run: (msg, onProgress, signal) => streamStudyCard(msg.text, msg.modelOverride, onProgress, signal)
+    run: (msg, onProgress, signal) => streamStudyCard(msg.text, msg.modelOverride, onProgress, signal, msg.context)
   }
 };
 

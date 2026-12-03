@@ -11,7 +11,7 @@ const EXT = path.join(__dirname, "..", "..", "bili-index-translate");
 const manifest = JSON.parse(fs.readFileSync(path.join(EXT, "manifest.json"), "utf8"));
 const MODULE_FILES = manifest.content_scripts[0].js.filter((f) => f.startsWith("content/"));
 // File -> the name of its factory on BiliContent.
-const FACTORY = { "content/snip.js": "snip", "content/immersive.js": "immersive", "content/vocab-star.js": "vocabStar" };
+const FACTORY = { "content/snip.js": "snip", "content/immersive.js": "immersive", "content/vocab-star.js": "vocabStar", "content/sentence.js": "sentence" };
 
 // Page and extension globals a module must not touch at load time. Any access, even `typeof`, is recorded and fails.
 const FORBIDDEN = [

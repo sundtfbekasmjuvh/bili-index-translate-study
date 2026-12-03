@@ -72,6 +72,11 @@
   let currentSourceText = "";
   let currentTranslatedText = "";
   let currentAnchor = null;
+  // The sentence of the selection ({ text, start, end }) while the panel has one, and the button that opens a
+  // Study Card for the word as it is used in it. The sentence is only sent when that button is pressed.
+  let currentContext = null;
+  let contextTriggerBtn = null;
+  let contextAvailable = false;
   // True once the translation in the selection panel is complete: only then can it be starred.
   let mainResultDone = false;
   let studyState = null;
@@ -413,7 +418,22 @@
 
     actions.appendChild(mainSpeakBtn);
     actions.appendChild(mainCopyBtn);
+    contextTriggerBtn = document.createElement("button");
+    contextTriggerBtn.className = "bit-context-trigger";
+    contextTriggerBtn.type = "button";
+    contextTriggerBtn.title = tr("panel.contextStudyTitle");
+    contextTriggerBtn.style.display = "none";
+    const contextLabel = document.createElement("span");
+    contextLabel.textContent = tr("panel.contextStudy");
+    contextTriggerBtn.appendChild(contextLabel);
+    contextTriggerBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!fromReader(e)) return;
+      toggleContextStudy();
+    });
+
     actions.appendChild(studyTriggerBtn);
+    actions.appendChild(contextTriggerBtn);
     actions.appendChild(closeBtn);
     vocabStar.attachSentenceStar(actions, studyTriggerBtn, getMainSentence);
 
@@ -613,7 +633,7 @@
     preferFlagshipStudyModel = !preferFlagshipStudyModel;
     syncSpeedBtn();
     if (studyState && studyState.sourceText) {
-      openStudyCard(studyState.sourceText, studyState.anchor, studyDragged);
+      openStudyCard(studyState.sourceText, studyState.anchor, studyDragged, studyState.context);
     }
   }
 
@@ -797,6 +817,7 @@
     studyState = null;
     studyDragged = false;
     if (studyTriggerBtn) studyTriggerBtn.removeAttribute("data-active");
+    if (contextTriggerBtn) contextTriggerBtn.removeAttribute("data-active");
     if (studyPanel) {
       restoreFocus(studyPanel, studyReturnFocusEl);
       studyReturnFocusEl = null;
@@ -819,6 +840,9 @@
     currentSourceText = "";
     currentTranslatedText = "";
     currentAnchor = null;
+    currentContext = null;
+    contextAvailable = false;
+    syncContextButton();
     mainResultDone = false;
     dragged = false;
     if (panel) {
@@ -912,12 +936,21 @@
     vocabStar.syncAll();
   }
 
+  // The "meaning in this sentence" button shows once the translation is done, when the selection has a sentence
+  // and the interface can make Study Cards (DeepLX and the custom interface cannot).
+  function syncContextButton() {
+    if (!contextTriggerBtn) return;
+    contextTriggerBtn.style.display = contextAvailable && currentContext && currentSourceText ? "inline-flex" : "none";
+  }
+
   function showLoading(anchor, isVision) {
     ensurePanel();
     cancelFrameJob(MAIN_FRAME_JOB);
     dragged = false;
     currentTranslatedText = "";
     mainResultDone = false;
+    contextAvailable = false;
+    syncContextButton();
     syncSourceButtons();
     setBusy(bodyEl, true);
     bodyEl.innerHTML = "";
@@ -1017,9 +1050,13 @@
       rSpan.textContent = currentSourceText && res.studyCard !== false ? tr("panel.studyHint") : "";
       footEl.appendChild(lSpan);
       footEl.appendChild(rSpan);
+      contextAvailable = !!(currentContext && currentSourceText && res.studyCard !== false);
+      syncContextButton();
     } else {
       currentTranslatedText = "";
       mainResultDone = false;
+      contextAvailable = false;
+      syncContextButton();
       syncSourceButtons();
       bodyEl.innerHTML = "";
       const err = document.createElement("div");
@@ -1040,6 +1077,58 @@
     }
     if (!currentSourceText) return;
     openStudyCard(currentSourceText, currentAnchor, false);
+  }
+
+  function toggleContextStudy() {
+    if (isStudyOpen() && studyState && studyState.context) {
+      hideStudyCard();
+      return;
+    }
+    if (!currentSourceText || !currentContext) return;
+    openStudyCard(currentSourceText, currentAnchor, false, currentContext);
+  }
+
+  // The sentence a card was opened for, at the top of the Study Card: the selected word in bold and the phrases the
+  // model gave as evidence marked. Built from text nodes only. `sent` says whether the request has gone out.
+  function buildContextBox(context, evidence, sent) {
+    const box = document.createElement("div");
+    box.className = "bit-context-box";
+    const line = document.createElement("div");
+    line.className = "bit-context-text";
+    const spans = SENTENCE.evidenceSpans(context.text, context.start, context.end, evidence);
+    for (const part of SENTENCE.segmentsOf(context.text, context.start, context.end, spans)) {
+      const piece = context.text.slice(part.start, part.end);
+      if (!part.word && !part.mark) {
+        line.appendChild(document.createTextNode(piece));
+        continue;
+      }
+      let node = document.createTextNode(piece);
+      if (part.mark) {
+        const mark = document.createElement("mark");
+        mark.className = "bit-context-evidence";
+        mark.appendChild(node);
+        node = mark;
+      }
+      if (part.word) {
+        const strong = document.createElement("strong");
+        strong.className = "bit-context-word";
+        strong.appendChild(node);
+        node = strong;
+      }
+      line.appendChild(node);
+    }
+    const note = document.createElement("div");
+    note.className = "bit-context-note";
+    note.textContent = tr(sent ? "study.contextSent" : "study.contextWillSend");
+    box.appendChild(line);
+    box.appendChild(note);
+    return box;
+  }
+
+  // The evidence phrases of a card that are in its sentence, as they are written there.
+  function foundEvidence(card, context) {
+    const spans = SENTENCE.evidenceSpans(context.text, context.start, context.end, card && card.evidence);
+    return spans.map((sp) => context.text.slice(sp.start, sp.end));
   }
 
   function buildSkeletonLoader() {
@@ -1065,6 +1154,7 @@
 
     setBusy(studyBodyEl, true);
     studyBodyEl.textContent = "";
+    if (studyState && studyState.context) studyBodyEl.appendChild(buildContextBox(studyState.context, [], false));
     studyBodyEl.appendChild(buildSkeletonLoader());
 
     setStudyFoot(
@@ -1073,7 +1163,15 @@
     );
     if (!isStudyOpen()) studyReturnFocusEl = rememberFocus(studyPanel);
     studyPanel.setAttribute("data-open", "");
-    if (studyTriggerBtn) studyTriggerBtn.setAttribute("data-active", "");
+    const contextOpen = !!(studyState && studyState.context);
+    if (studyTriggerBtn) {
+      if (contextOpen) studyTriggerBtn.removeAttribute("data-active");
+      else studyTriggerBtn.setAttribute("data-active", "");
+    }
+    if (contextTriggerBtn) {
+      if (contextOpen) contextTriggerBtn.setAttribute("data-active", "");
+      else contextTriggerBtn.removeAttribute("data-active");
+    }
     placeStudyPanel();
   }
 
@@ -1081,6 +1179,7 @@
     ensureStudyPanel();
     setBusy(studyBodyEl, false);
     studyBodyEl.textContent = "";
+    if (studyState && studyState.context) studyBodyEl.appendChild(buildContextBox(studyState.context, [], true));
 
     const err = document.createElement("div");
     err.className = "bit-error";
@@ -1093,7 +1192,7 @@
     retry.addEventListener("click", (e) => {
       if (!fromReader(e)) return;
       if (studyState && studyState.sourceText) {
-        openStudyCard(studyState.sourceText, studyState.anchor, studyDragged);
+        openStudyCard(studyState.sourceText, studyState.anchor, studyDragged, studyState.context);
       }
     });
 
@@ -1220,7 +1319,7 @@
     const activeCard = cards[idx];
     const renderedKey = studyBodyEl.getAttribute("data-rendered-card");
     const nextKey = activeCard
-      ? idx + ":" + activeCard.term + ":" + (activeCard.example ? activeCard.example.source : "")
+      ? idx + ":" + activeCard.term + ":" + (activeCard.example ? activeCard.example.source : "") + ":" + (activeCard.evidence || []).join("\u0001")
       : "";
 
     if (!forceFullRebuild && activeCard && renderedKey === nextKey) {
@@ -1242,6 +1341,11 @@
     const prevScroll = studyBodyEl.scrollTop;
     studyBodyEl.textContent = "";
     studyBodyEl.setAttribute("data-rendered-card", nextKey);
+
+    // 0. The sentence a "meaning in this sentence" card was opened for
+    if (studyState.context) {
+      studyBodyEl.appendChild(buildContextBox(studyState.context, activeCard ? activeCard.evidence : [], true));
+    }
 
     // 1. Sentence Grammar Note
     if (deck.grammarNote) {
@@ -1293,7 +1397,7 @@
       surfEl.textContent = tr("study.inText", card.surface);
       termLine.appendChild(surfEl);
     }
-    vocabStar.attachCardStar(termLine, () => liveStudyCard(idx, card.term));
+    vocabStar.attachCardStar(termLine, () => liveStudyCard(idx, card.term), () => liveStudyContext(idx, card.term));
     headMain.appendChild(termLine);
 
     if (card.pos || card.register || card.reading) {
@@ -1476,6 +1580,15 @@
     return card && card.term === term ? { card: card, deck: deck } : null;
   }
 
+  // The sentence the card at `idx` was opened for, with the evidence phrases found in it, or null for an ordinary
+  // card or one that is not complete (the star then offers no sentence).
+  function liveStudyContext(idx, term) {
+    const live = liveStudyCard(idx, term);
+    const context = studyState && studyState.context;
+    if (!live || !context) return null;
+    return { text: context.text, start: context.start, end: context.end, evidence: foundEvidence(live.card, context) };
+  }
+
   function applyStudyMessage(msg, text, anchor) {
     if (!msg) return;
     if (msg.type === "PARTIAL" && msg.deck) {
@@ -1484,6 +1597,7 @@
       const prevRev = studyState ? studyState.revealedIndices || {} : {};
       studyState = {
         sourceText: text,
+        context: studyState ? studyState.context : null,
         anchor: anchor,
         deck: msg.deck,
         model: msg.model,
@@ -1501,6 +1615,7 @@
         const prevRev = studyState ? studyState.revealedIndices || {} : {};
         studyState = {
           sourceText: text,
+          context: studyState ? studyState.context : null,
           anchor: anchor,
           deck: msg.deck,
           model: msg.model,
@@ -1518,12 +1633,15 @@
     }
   }
 
-  function openStudyCard(text, anchor, keepDraggedPosition) {
+  // context ({ text, start, end }) is only given by "meaning in this sentence": the request then carries the sentence.
+  function openStudyCard(text, anchor, keepDraggedPosition, context) {
     const seq = ++studyReqSeq;
     disconnectStudyStream();
     studyDragged = Boolean(keepDraggedPosition);
+    const ctx = context ? { text: context.text, start: context.start, end: context.end } : null;
     studyState = {
       sourceText: text,
+      context: ctx,
       anchor: anchor,
       deck: null,
       cardIndex: 0,
@@ -1548,7 +1666,11 @@
           studyPort = null;
           showStudyError({ status: 0, body: tr("error.streamLost") });
         });
-        port.postMessage({ type: "START_STUDY_STREAM", text: text, modelOverride: modelOverride });
+        port.postMessage(
+          ctx
+            ? { type: "START_STUDY_STREAM", text: text, modelOverride: modelOverride, context: ctx }
+            : { type: "START_STUDY_STREAM", text: text, modelOverride: modelOverride }
+        );
         return;
       } catch (_) {
         disconnectStudyStream();
@@ -1558,7 +1680,9 @@
     // 2. Fallback single-shot message
     try {
       chrome.runtime.sendMessage(
-        { type: "BILI_STUDY_CARD", text: text, modelOverride: modelOverride },
+        ctx
+          ? { type: "BILI_STUDY_CARD", text: text, modelOverride: modelOverride, context: ctx }
+          : { type: "BILI_STUDY_CARD", text: text, modelOverride: modelOverride },
         (res) => {
           if (seq !== studyReqSeq) return;
           if (chrome.runtime.lastError) {
@@ -1605,7 +1729,7 @@
         const anchor = mouseEvent
           ? { left: mouseEvent.clientX, top: mouseEvent.clientY - 16, bottom: mouseEvent.clientY + 12 }
           : { left: r.left, top: r.top, bottom: r.bottom };
-        return { text: text, anchor: anchor };
+        return { text: text, anchor: anchor, context: null };
       }
     }
 
@@ -1633,10 +1757,14 @@
       if (!mouseEvent) return null;
       rect = { left: mouseEvent.clientX, top: mouseEvent.clientY, bottom: mouseEvent.clientY };
     }
-    return { text: text, anchor: { left: rect.left, top: rect.top, bottom: rect.bottom } };
+    return {
+      text: text,
+      anchor: { left: rect.left, top: rect.top, bottom: rect.bottom },
+      context: SENTENCE.contextOfRange(range, text, document.documentElement.lang || navigator.language)
+    };
   }
 
-  function triggerTranslate(text, anchor, autoOpenStudy) {
+  function triggerTranslate(text, anchor, autoOpenStudy, context) {
     text = String(text || "").trim();
     if (!text) return;
 
@@ -1648,6 +1776,7 @@
 
     currentSourceText = text;
     currentAnchor = anchor;
+    currentContext = context || null;
     showLoading(anchor);
 
     if (autoOpenStudy) {
@@ -1709,6 +1838,7 @@
 
     currentSourceText = "";
     currentAnchor = anchor;
+    currentContext = null;
     showLoading(anchor, true);
 
     if (chrome && chrome.runtime && typeof chrome.runtime.connect === "function") {
@@ -1747,6 +1877,14 @@
     notify: showSpeechNotice,
     fromReader
   });
+
+  // Finds the sentence of a selected word and lays it out (content/sentence.js).
+  const SENTENCE = globalThis.BiliContent.sentence.create();
+
+  function sameContext(a, b) {
+    if (!a || !b) return !a && !b;
+    return a.text === b.text && a.start === b.start && a.end === b.end;
+  }
 
   const { startRegionSnip, cancelRegionSnip } = globalThis.BiliContent.snip.create({
     tr,
@@ -1847,8 +1985,8 @@
     setTimeout(() => {
       const picked = readSelection(e);
       if (!picked || picked.text.length < MIN_LEN || picked.text.length > MAX_LEN) return;
-      if (isOpen() && picked.text === currentSourceText) return;
-      triggerTranslate(picked.text, picked.anchor, false);
+      if (isOpen() && picked.text === currentSourceText && sameContext(picked.context, currentContext)) return;
+      triggerTranslate(picked.text, picked.anchor, false, picked.context);
     }, 10);
   });
 
@@ -2030,7 +2168,7 @@
         top: 80,
         bottom: 80
       };
-      triggerTranslate(text, anchor, msg.type === "BILI_CONTEXT_STUDY");
+      triggerTranslate(text, anchor, msg.type === "BILI_CONTEXT_STUDY", picked && picked.text === text ? picked.context : null);
     });
   }
 })();

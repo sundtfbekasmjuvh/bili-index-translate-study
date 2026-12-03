@@ -364,7 +364,9 @@ const server = http.createServer(async (req, res) => {
 
       const hits = bg.matchGlossaryHits(glossary, text);
       const gSig = hits.map((h) => h.source + "->" + h.target).join(";");
-      const cacheKey = `${model}|${target}|${gSig}|${text}`;
+      // A card opened with "meaning in this sentence" carries the sentence; one that does not pass the checks is an ordinary card.
+      const context = bg.cleanStudyContext(msg.context, text);
+      const cacheKey = `${model}|${target}|${gSig}|${text}${bg.studyContextKey(context)}`;
       const hit = lruGet(studyMemCache, cacheKey);
       if (hit) {
         writeSse(res, { type: "DONE", ok: true, ...hit, cached: true, elapsedMs: 0 });
@@ -379,7 +381,7 @@ const server = http.createServer(async (req, res) => {
             stream: true,
             temperature: 0.2,
             max_tokens: 1100,
-            messages: bg.buildStudyMessages(text, target, hits)
+            messages: bg.buildStudyMessages(text, target, hits, "auto", context)
           },
           model,
           DEFAULT_BASE
