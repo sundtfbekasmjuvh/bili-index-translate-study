@@ -49,6 +49,7 @@ function reasonText(res) {
   const reason = res && res.reason;
   if (reason === "readOnly") return tr("vocab.readOnly");
   if (reason === "unreadable") return tr("vocab.unreadable");
+  if (reason === "noRoomForUpgrade") return tr("vocab.noRoomForUpgrade");
   if (reason === "full") return tr("vocab.full", res.count);
   return tr("vocab.saveFailed");
 }

@@ -42,6 +42,12 @@ public sealed record VocabularyEntry
 
     public DateTimeOffset AddedAt { get; init; } = DateTimeOffset.UtcNow;
 
+    /// <summary>Sentences the word was met in, at most <see cref="VocabularyContext.MaxPerEntry"/>, in the order they were added (schema version 2).</summary>
+    public IReadOnlyList<VocabularyContext> Contexts { get; init; } = [];
+
+    /// <summary>The offline review's counts for this entry (schema version 2).</summary>
+    public VocabularyReview Review { get; init; } = new();
+
     /// <summary>What makes two entries "the same item": kind, normalized text and target language.</summary>
     [JsonIgnore]
     public string IdentityKey => MakeIdentityKey(Kind, Text, TargetLanguage);

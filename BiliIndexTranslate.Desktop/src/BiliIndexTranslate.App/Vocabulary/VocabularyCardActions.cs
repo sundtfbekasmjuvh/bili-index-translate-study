@@ -32,7 +32,9 @@ internal sealed class VocabularyCardActions
 
     public bool IsSentenceSaved(string? source) => !string.IsNullOrWhiteSpace(source) && _store.Contains(VocabularyKind.Sentence, source, TargetCode);
 
-    public bool IsWordSaved(StudyCardItem card) => !string.IsNullOrWhiteSpace(card.Term) && _store.Contains(VocabularyKind.Word, card.Term, TargetCode);
+    /// <summary>A word is saved when a compatible entry (same headword, source language known or equal) is in the book; this is what <see cref="ToggleWord"/> removes.</summary>
+    public bool IsWordSaved(StudyCardItem card, StudyDeck deck)
+        => !string.IsNullOrWhiteSpace(card.Term) && _store.FindHeadword(VocabularyKind.Word, card.Term, deck.SourceLanguage, TargetCode).Count > 0;
 
     public VocabularyToggleResult ToggleSentence(string source, string translation)
     {

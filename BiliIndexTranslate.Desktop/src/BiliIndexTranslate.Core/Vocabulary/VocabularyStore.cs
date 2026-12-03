@@ -17,13 +17,65 @@ public enum VocabularyToggleResult
 
     /// <summary>The file could not be written; the change was undone.</summary>
     SaveFailed,
+
+    /// <summary>Adding would take the book over <see cref="VocabularyStore.MaxEntries"/> entries; nothing is changed.</summary>
+    Full,
+}
+
+public enum VocabularyAddResult
+{
+    Added,
+
+    /// <summary>A compatible entry (or, for a sense, one with the same meaning) is already saved; nothing is changed.</summary>
+    Exists,
+
+    /// <summary>The book has <see cref="VocabularyStore.MaxEntries"/> entries; nothing is changed.</summary>
+    Full,
+
+    /// <summary>The text is blank or the context cannot be stored; nothing is changed.</summary>
+    Invalid,
+    ReadOnly,
+    SaveFailed,
+}
+
+/// <param name="Entry">The entry that was added (<see cref="VocabularyAddResult.Added"/>).</param>
+/// <param name="Existing">The entries that were already there, newest first (<see cref="VocabularyAddResult.Exists"/>).</param>
+public sealed record VocabularyAddOutcome(VocabularyAddResult Result, VocabularyEntry? Entry = null, IReadOnlyList<VocabularyEntry>? Existing = null);
+
+public enum VocabularyContextResult
+{
+    Added,
+
+    /// <summary>That sentence is already saved for this entry.</summary>
+    Exists,
+
+    /// <summary>The entry already has <see cref="VocabularyContext.MaxPerEntry"/> sentences.</summary>
+    Full,
+
+    /// <summary>There is no word with this id.</summary>
+    Missing,
+
+    /// <summary>The context cannot be stored (see <see cref="VocabularyContext.Check"/>).</summary>
+    Invalid,
+    ReadOnly,
+    SaveFailed,
+}
+
+public enum VocabularyReviewResult
+{
+    Recorded,
+    Missing,
+    ReadOnly,
+    SaveFailed,
 }
 
 /// <summary>
-/// The vocabulary book: a plain JSON file <c>{ "schemaVersion": 1, "entries": [ ... ] }</c>, saved after every change
+/// The vocabulary book: a plain JSON file <c>{ "schemaVersion": 2, "entries": [ ... ] }</c>, saved after every change
 /// (temp file in the same folder, flushed, then replaced). Not encrypted and never sent anywhere. A malformed file is
 /// moved to <c>*.bad-&lt;time&gt;</c> and the book starts empty. A file with a newer schema version is loaded as far as it
-/// can be read but is read-only: writing it back would drop the fields a newer version added. Logs carry counts only.
+/// can be read but is read-only: writing it back would drop the fields a newer version added. A version 1 file is read as it is
+/// and written back as version 2; the first time that happens it is copied to <c>*.v1-&lt;time&gt;</c> first (and when the copy fails
+/// nothing is saved). Logs carry counts only.
 /// </summary>
 /// <summary>Why the store refuses changes: a newer schema, or a file it could not read or set aside.</summary>
 public enum VocabularyReadOnlyReason
@@ -35,7 +87,10 @@ public enum VocabularyReadOnlyReason
 
 public sealed class VocabularyStore
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
+
+    /// <summary>Most entries the book holds; adding past it is refused.</summary>
+    public const int MaxEntries = 5000;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -51,6 +106,8 @@ public sealed class VocabularyStore
     private bool _readOnly;
     private VocabularyReadOnlyReason _readOnlyReason;
     private string? _setAsideFileName;
+    private bool _pendingV1Copy; // the file on disk is a version 1 book with entries that has not been copied yet
+    private bool _v1CopyMade;
 
     public VocabularyStore(string filePath, DiagnosticsLog? log)
     {
@@ -60,6 +117,9 @@ public sealed class VocabularyStore
     }
 
     public string FilePath { get; }
+
+    /// <summary>Copies a file without overwriting; a seam so tests can make the copy of a version 1 book fail.</summary>
+    internal Action<string, string> CopyFile { get; set; } = static (from, to) => File.Copy(from, to, overwrite: false);
 
     /// <summary>Raised (on the thread that changed the book, outside the lock) after every change that was saved.</summary>
     public event Action? Changed;
@@ -113,6 +173,7 @@ public sealed class VocabularyStore
             if (_readOnly) return null;
             if (string.IsNullOrWhiteSpace(entry.Text)) return null;
             if (FindByKey(entry.IdentityKey) is { } existing) return existing;
+            if (_entries.Count >= MaxEntries) return null;
             _entries.Insert(0, entry);
             if (!SaveLocked()) { _entries.Remove(entry); return null; }
             stored = entry;
@@ -153,31 +214,135 @@ public sealed class VocabularyStore
         return true;
     }
 
-    /// <summary>The star: removes the entry when one with the same identity is saved, adds <paramref name="candidate"/> otherwise.</summary>
+    /// <summary>
+    /// The star: removes the entry when one with the same identity is saved, adds <paramref name="candidate"/> otherwise. For a word,
+    /// "the same" is the same headword (<see cref="FindHeadword"/>) and all its senses go. (Until the star has its menu.)
+    /// </summary>
     public VocabularyToggleResult Toggle(VocabularyEntry candidate)
     {
         bool removed;
         lock (_gate)
         {
             if (_readOnly) return VocabularyToggleResult.ReadOnly;
-            var existing = FindByKey(candidate.IdentityKey);
-            removed = existing is not null;
-            if (existing is not null)
+            var before = _entries.ToArray();
+            var existing = candidate.Kind == VocabularyKind.Word
+                ? VocabularyLanguages.FindHeadword(_entries, candidate.Kind, candidate.Text, candidate.SourceLanguage, candidate.TargetLanguage)
+                : FindByKey(candidate.IdentityKey) is { } one ? [one] : [];
+            removed = existing.Count > 0;
+            if (removed)
             {
-                var index = _entries.IndexOf(existing);
-                _entries.RemoveAt(index);
-                if (!SaveLocked()) { _entries.Insert(index, existing); return VocabularyToggleResult.SaveFailed; }
+                var gone = new HashSet<VocabularyEntry>(existing);
+                _entries.RemoveAll(gone.Contains);
             }
             else
             {
                 if (string.IsNullOrWhiteSpace(candidate.Text)) return VocabularyToggleResult.SaveFailed;
+                if (_entries.Count >= MaxEntries) return VocabularyToggleResult.Full;
                 _entries.Insert(0, candidate);
-                if (!SaveLocked()) { _entries.Remove(candidate); return VocabularyToggleResult.SaveFailed; }
             }
+            if (!SaveLocked()) { Restore(before); return VocabularyToggleResult.SaveFailed; }
         }
         Changed?.Invoke();
         return removed ? VocabularyToggleResult.Removed : VocabularyToggleResult.Added;
     }
+
+    /// <summary>The saved entries that are the same headword as this card (see <see cref="VocabularyLanguages.SourcesCompatible"/>), newest first.</summary>
+    public IReadOnlyList<VocabularyEntry> FindHeadword(VocabularyKind kind, string? text, string? sourceLanguage, string? targetLanguage)
+    {
+        lock (_gate) return VocabularyLanguages.FindHeadword(_entries, kind, text, sourceLanguage, targetLanguage);
+    }
+
+    /// <summary>
+    /// Saves a word the first time: nothing is added when a compatible entry is already there (<see cref="VocabularyAddResult.Exists"/>, with
+    /// those entries). <paramref name="context"/> is the sentence the word was met in, if any.
+    /// </summary>
+    public VocabularyAddOutcome AddWord(VocabularyEntry draft, VocabularyContext? context = null)
+        => AddCore(draft, context, sense: false);
+
+    /// <summary>
+    /// Saves another sense of a word the reader chose to save separately. A sense whose meaning is the same (after normalizing) as one
+    /// already saved for the word is <see cref="VocabularyAddResult.Exists"/>.
+    /// </summary>
+    public VocabularyAddOutcome AddSense(VocabularyEntry draft, VocabularyContext? context = null)
+        => AddCore(draft, context, sense: true);
+
+    private VocabularyAddOutcome AddCore(VocabularyEntry draft, VocabularyContext? context, bool sense)
+    {
+        VocabularyEntry entry;
+        lock (_gate)
+        {
+            if (_readOnly) return new(VocabularyAddResult.ReadOnly);
+            if (string.IsNullOrWhiteSpace(draft.Text)) return new(VocabularyAddResult.Invalid);
+            var checkedContext = VocabularyContext.Check(context);
+            if (context is not null && checkedContext is null) return new(VocabularyAddResult.Invalid);
+
+            var same = VocabularyLanguages.FindHeadword(_entries, draft.Kind, draft.Text, draft.SourceLanguage, draft.TargetLanguage);
+            if (sense) same = same.Where(e => SameMeaning(e.Meaning, draft.Meaning)).ToList();
+            if (same.Count > 0) return new(VocabularyAddResult.Exists, Existing: same);
+            if (_entries.Count >= MaxEntries) return new(VocabularyAddResult.Full);
+
+            entry = draft with
+            {
+                Contexts = checkedContext is null ? [] : [checkedContext with { AddedAt = draft.AddedAt }],
+                Review = new VocabularyReview(),
+            };
+            _entries.Insert(0, entry);
+            if (!SaveLocked()) { _entries.Remove(entry); return new(VocabularyAddResult.SaveFailed); }
+        }
+        Changed?.Invoke();
+        return new(VocabularyAddResult.Added, Entry: entry);
+    }
+
+    private static bool SameMeaning(string? a, string? b)
+        => string.Equals(VocabularyEntry.NormalizeText(a), VocabularyEntry.NormalizeText(b), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Adds the sentence a word was met in to the saved word with this id (<paramref name="at"/> is when, default now).</summary>
+    public VocabularyContextResult AddContext(string id, VocabularyContext context, DateTimeOffset? at = null)
+    {
+        lock (_gate)
+        {
+            if (_readOnly) return VocabularyContextResult.ReadOnly;
+            var index = _entries.FindIndex(e => e.Id == id && e.Kind == VocabularyKind.Word);
+            if (index < 0) return VocabularyContextResult.Missing;
+            var checkedContext = VocabularyContext.Check(context);
+            if (checkedContext is null) return VocabularyContextResult.Invalid;
+            var entry = _entries[index];
+            if (entry.Contexts.Any(c => c.IsSameSentenceAs(checkedContext))) return VocabularyContextResult.Exists;
+            if (entry.Contexts.Count >= VocabularyContext.MaxPerEntry) return VocabularyContextResult.Full;
+            _entries[index] = entry with { Contexts = [.. entry.Contexts, checkedContext with { AddedAt = (at ?? DateTimeOffset.UtcNow).ToUniversalTime() }] };
+            if (!SaveLocked()) { _entries[index] = entry; return VocabularyContextResult.SaveFailed; }
+        }
+        Changed?.Invoke();
+        return VocabularyContextResult.Added;
+    }
+
+    /// <summary>Counts one review answer on the entry with this id and remembers when (<paramref name="at"/>, default now).</summary>
+    public VocabularyReviewResult RecordReview(string id, bool correct, DateTimeOffset? at = null)
+    {
+        lock (_gate)
+        {
+            if (_readOnly) return VocabularyReviewResult.ReadOnly;
+            var index = _entries.FindIndex(e => e.Id == id);
+            if (index < 0) return VocabularyReviewResult.Missing;
+            var entry = _entries[index];
+            _entries[index] = entry with
+            {
+                Review = new VocabularyReview
+                {
+                    Right = (int)Math.Min(int.MaxValue, (long)entry.Review.Right + (correct ? 1 : 0)),
+                    Wrong = (int)Math.Min(int.MaxValue, (long)entry.Review.Wrong + (correct ? 0 : 1)),
+                    LastAt = IsoTime(at ?? DateTimeOffset.UtcNow),
+                },
+            };
+            if (!SaveLocked()) { _entries[index] = entry; return VocabularyReviewResult.SaveFailed; }
+        }
+        Changed?.Invoke();
+        return VocabularyReviewResult.Recorded;
+    }
+
+    /// <summary>The time as the extension writes it (<c>2026-12-03T10:00:00.000Z</c>).</summary>
+    private static string IsoTime(DateTimeOffset at)
+        => at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
     // ---- internals ----------------------------------------------------------------------------
 
@@ -198,6 +363,8 @@ public sealed class VocabularyStore
             _readOnly = false;
             _readOnlyReason = VocabularyReadOnlyReason.None;
             _setAsideFileName = null;
+            _pendingV1Copy = false;
+            _v1CopyMade = false;
             if (!File.Exists(FilePath)) return;
 
             byte[] bytes;
@@ -229,13 +396,20 @@ public sealed class VocabularyStore
                 _log?.Info("vocab", $"vocabulary loaded: {entries.Count} entries");
             }
 
+            // A version 1 book is written back as version 2; the file as it is now is copied before that first save.
+            var withV2 = schemaVersion >= 2;
+            if (!withV2 && entries.Count > 0) _pendingV1Copy = true;
+
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
             var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var dropped = 0;
             foreach (var raw in entries.OrderByDescending(e => e.AddedAt))
             {
                 var e = Sanitize(raw);
-                if (string.IsNullOrWhiteSpace(e.Text) || !seenIds.Add(e.Id) || !seenKeys.Add(e.IdentityKey)) { dropped++; continue; }
+                if (!withV2) e = e with { Contexts = [], Review = new VocabularyReview() };
+                // From version 2 on a word is only a duplicate by id (one word can have several senses); a sentence also by key.
+                var byKey = !withV2 || e.Kind == VocabularyKind.Sentence;
+                if (string.IsNullOrWhiteSpace(e.Text) || !seenIds.Add(e.Id) || (byKey && !seenKeys.Add(e.IdentityKey))) { dropped++; continue; }
                 _entries.Add(e);
             }
             if (dropped > 0) _log?.Warn("vocab", $"{dropped} unusable or duplicate entries left out");
@@ -272,6 +446,7 @@ public sealed class VocabularyStore
         {
             try
             {
+                if (schemaVersion >= 2) ValidateV2Fields(node);
                 var entry = node.Deserialize<VocabularyEntry>(JsonOptions) ?? throw new JsonException("null entry");
                 entries.Add(entry);
             }
@@ -299,7 +474,49 @@ public sealed class VocabularyStore
         ExampleTarget = e.ExampleTarget ?? string.Empty,
         SourceLanguage = e.SourceLanguage ?? string.Empty,
         TargetLanguage = e.TargetLanguage ?? string.Empty,
+        Contexts = (e.Contexts ?? []).Where(c => c is not null).Select(c => c with
+        {
+            Text = c.Text ?? string.Empty,
+            Evidence = (c.Evidence ?? []).Where(x => x is not null).ToArray(),
+        }).ToArray(),
+        Review = e.Review is null
+            ? new VocabularyReview()
+            : e.Review with { LastAt = DateTimeOffset.TryParse(e.Review.LastAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out var last) ? IsoTime(last) : string.Empty },
     };
+
+    // The structure of a version 2 entry's new fields, checked on the JSON itself, as the extension checks them: types only, so that
+    // a missing time or a text that is null is as unreadable here as there. (An index outside its text is fine.)
+    private static void ValidateV2Fields(JsonNode? node)
+    {
+        if (node is not JsonObject entry) return;
+        if (entry["contexts"] is { } contexts)
+        {
+            if (contexts is not JsonArray list) throw new JsonException("contexts is not an array");
+            foreach (var item in list)
+            {
+                if (item is not JsonObject c) throw new JsonException("context is not an object");
+                if (!IsString(c["text"]) || !IsInt32(c["start"], allowNegative: true) || !IsInt32(c["end"], allowNegative: true) || !IsTime(c["addedAt"]))
+                    throw new JsonException("context has the wrong shape");
+                if (c["evidence"] is { } evidence && (evidence is not JsonArray phrases || phrases.Any(p => p is not null && !IsString(p))))
+                    throw new JsonException("evidence is not a list of text");
+            }
+        }
+        if (entry["review"] is { } review)
+        {
+            if (review is not JsonObject r || !IsInt32(r["right"], allowNegative: false) || !IsInt32(r["wrong"], allowNegative: false))
+                throw new JsonException("review has the wrong shape");
+            if (r["lastAt"] is { } last && !(IsString(last) && (last.GetValue<string>().Length == 0 || IsTime(last))))
+                throw new JsonException("review time is not a time");
+        }
+    }
+
+    private static bool IsString(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) && s is not null;
+
+    private static bool IsInt32(JsonNode? node, bool allowNegative)
+        => node is JsonValue v && v.TryGetValue<long>(out var n) && n <= int.MaxValue && n >= (allowNegative ? -(long)int.MaxValue : 0);
+
+    private static bool IsTime(JsonNode? node)
+        => node is JsonValue v && v.TryGetValue<string>(out var s) && DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
     /// <summary>Moves a file that cannot be parsed to <c>vocabulary.json.bad-yyyyMMddHHmmss</c> (a number is added when that name exists). Must hold the lock.</summary>
     private void SetAsideMalformed()
@@ -325,6 +542,7 @@ public sealed class VocabularyStore
     private bool SaveLocked()
     {
         var tmp = FilePath + ".tmp";
+        if (_pendingV1Copy && !_v1CopyMade && !CopyV1Locked()) return false; // no copy of the old book, no upgrade
         try
         {
             var dir = Path.GetDirectoryName(FilePath);
@@ -338,6 +556,7 @@ public sealed class VocabularyStore
             }
             if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
             else File.Move(tmp, FilePath);
+            _pendingV1Copy = false;
             _log?.Info("vocab", $"vocabulary saved: {_entries.Count} entries");
             return true;
         }
@@ -345,6 +564,29 @@ public sealed class VocabularyStore
         {
             try { File.Delete(tmp); } catch (Exception) { /* best effort */ }
             _log?.Warn("vocab", $"vocabulary could not be saved ({ex.GetType().Name}); the file is unchanged");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Copies the version 1 file to <c>vocabulary.json.v1-yyyyMMddHHmmss</c> (a number is added when that name exists) before it is first
+    /// replaced by version 2. False (and a log line) when that fails: the caller then saves nothing. Must hold the lock.
+    /// </summary>
+    private bool CopyV1Locked()
+    {
+        try
+        {
+            var stamp = DateTime.Now.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+            var target = FilePath + ".v1-" + stamp;
+            for (var i = 1; File.Exists(target); i++) target = FilePath + ".v1-" + stamp + "-" + i.ToString(CultureInfo.InvariantCulture);
+            CopyFile(FilePath, target);
+            _v1CopyMade = true;
+            _log?.Info("vocab", "vocabulary file is version 1; a copy was kept before saving it as version 2");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _log?.Warn("vocab", $"a copy of the version 1 vocabulary file could not be made ({ex.GetType().Name}); nothing was saved");
             return false;
         }
     }

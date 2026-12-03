@@ -703,7 +703,7 @@ public partial class StudyCardWindow : Window, IPopupSurface
     public void RefreshVocabularyStar()
     {
         var card = _deck is { Cards.Count: > 0 } ? _deck.Cards[Math.Clamp(_cardIndex, 0, _deck.Cards.Count - 1)] : null;
-        var saved = card is not null && VocabularyActions?.IsWordSaved(card) == true;
+        var saved = card is not null && VocabularyActions?.IsWordSaved(card, _deck!) == true;
         SaveCardButton.IsEnabled = card is not null && _deck is { IsStreaming: false };
         SaveCardButton.Content = saved ? "" : "";
         var textKey = saved ? "Vocab_Remove" : "Vocab_Add";

@@ -1,0 +1,24 @@
+{
+  "description": "Whether two cards are the same headword (findHeadword) and what addSense answers. Run by both test suites. A card is { kind, text, sourceLanguage, targetLanguage, meaning }.",
+  "compatible": [
+    { "name": "same word, same languages", "a": { "kind": "word", "text": "gift", "sourceLanguage": "en", "targetLanguage": "zh-Hans" }, "b": { "kind": "word", "text": "gift", "sourceLanguage": "en", "targetLanguage": "zh-Hans" }, "compatible": true },
+    { "name": "case and white space do not matter", "a": { "kind": "word", "text": "Look  Up", "sourceLanguage": "en", "targetLanguage": "zh-Hans" }, "b": { "kind": "word", "text": " look up ", "sourceLanguage": "en", "targetLanguage": "zh-Hans" }, "compatible": true },
+    { "name": "English Gift and German Gift are two words", "a": { "kind": "word", "text": "Gift", "sourceLanguage": "en", "targetLanguage": "zh-Hans" }, "b": { "kind": "word", "text": "Gift", "sourceLanguage": "de", "targetLanguage": "zh-Hans" }, "compatible": false },
+    { "name": "source written differently is the same language", "a": { "kind": "word", "text": "Gift", "sourceLanguage": "en-US", "targetLanguage": "zh-Hans" }, "b": { "kind": "word", "text": "Gift", "sourceLanguage": "English", "targetLanguage": "zh-Hans" }, "compatible": true },
+    { "name": "an old card of unknown source matches a new one", "a": { "kind": "word", "text": "Gift", "sourceLanguage": "", "targetLanguage": "中文" }, "b": { "kind": "word", "text": "Gift", "sourceLanguage": "de", "targetLanguage": "zh-Hans" }, "compatible": true },
+    { "name": "a new card of unknown source matches an old one", "a": { "kind": "word", "text": "Gift", "sourceLanguage": "en", "targetLanguage": "中文" }, "b": { "kind": "word", "text": "Gift", "sourceLanguage": "  ", "targetLanguage": "中文" }, "compatible": true },
+    { "name": "the extension's 中文 and the desktop's zh-Hans are the same target", "a": { "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "中文" }, "b": { "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "zh-Hans" }, "compatible": true },
+    { "name": "simplified and traditional targets differ", "a": { "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "zh-Hans" }, "b": { "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "zh-TW" }, "compatible": false },
+    { "name": "different targets differ", "a": { "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "zh-Hans" }, "b": { "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "ja" }, "compatible": false },
+    { "name": "a word and a sentence with the same text differ", "a": { "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "zh-Hans" }, "b": { "kind": "sentence", "text": "key", "sourceLanguage": "en", "targetLanguage": "zh-Hans" }, "compatible": false },
+    { "name": "different words differ", "a": { "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "zh-Hans" }, "b": { "kind": "word", "text": "keys", "sourceLanguage": "en", "targetLanguage": "zh-Hans" }, "compatible": false },
+    { "name": "unknown language names compare lowercased", "a": { "kind": "word", "text": "x", "sourceLanguage": "Pig Latin", "targetLanguage": "zh-Hans" }, "b": { "kind": "word", "text": "x", "sourceLanguage": " pig  latin", "targetLanguage": "zh-Hans" }, "compatible": true }
+  ],
+  "addSense": [
+    { "name": "a different meaning is a new sense", "existing": [{ "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "zh-Hans", "meaning": "钥匙" }], "draft": { "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "zh-Hans", "meaning": "关键的" }, "result": "added" },
+    { "name": "the same meaning is not added again", "existing": [{ "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "zh-Hans", "meaning": "钥匙" }], "draft": { "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "zh-Hans", "meaning": "钥匙" }, "result": "exists" },
+    { "name": "the meaning is compared after normalizing", "existing": [{ "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "zh-Hans", "meaning": "a  Metal  tool" }], "draft": { "kind": "word", "text": "KEY", "sourceLanguage": "", "targetLanguage": "中文", "meaning": " a metal tool " }, "result": "exists" },
+    { "name": "the same meaning on another headword is a new sense", "existing": [{ "kind": "word", "text": "Gift", "sourceLanguage": "de", "targetLanguage": "zh-Hans", "meaning": "毒" }], "draft": { "kind": "word", "text": "Gift", "sourceLanguage": "en", "targetLanguage": "zh-Hans", "meaning": "毒" }, "result": "added" },
+    { "name": "no saved word is the first sense", "existing": [], "draft": { "kind": "word", "text": "key", "sourceLanguage": "en", "targetLanguage": "zh-Hans", "meaning": "钥匙" }, "result": "added" }
+  ]
+}
