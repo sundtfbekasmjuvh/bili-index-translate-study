@@ -9,6 +9,6 @@
     "perf": "playwright test -c tests/perf"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1"
+    "@playwright/test": "1.65.2"
   }
 }
