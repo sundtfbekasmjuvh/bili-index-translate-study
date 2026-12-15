@@ -16,6 +16,7 @@ using BiliIndexTranslate.App.Uia;
 using BiliIndexTranslate.App.Updates;
 using BiliIndexTranslate.App.Vision;
 using BiliIndexTranslate.App.Vocabulary;
+using BiliIndexTranslate.Core.ContextExplain;
 using BiliIndexTranslate.Core.Diagnostics;
 using BiliIndexTranslate.Core.Geometry;
 using BiliIndexTranslate.Core.Localization;
@@ -54,6 +55,8 @@ internal sealed class AppHost : IDisposable
     private readonly HttpTranslationTransport _transport = new();
     private readonly OpenAiCompatibleTranslator _translator;
     private readonly StudyCardService _studyService;
+    private readonly ContextExplainService _contextExplainService;
+    private readonly ContextExplainSessionCoordinator _contextExplainCoordinator;
     private readonly VisionTranslationService _visionService;
     private readonly TranslationCoordinator _coordinator;
 
@@ -76,6 +79,7 @@ internal sealed class AppHost : IDisposable
 
     private long _stabTimerId;
     private long _graceSelectionId;
+    private PxPoint? _dragStart;
     private long _triggerTimestamp;
     private long _requestStartTimestamp; // network requests only (not cache hits); cleared once the first text is on screen
     private VisionController _vision = null!;
@@ -101,6 +105,8 @@ internal sealed class AppHost : IDisposable
         _vocabulary = new VocabularyStore(Path.Combine(dataDir, "vocabulary.json"), _log);
         _translator = new OpenAiCompatibleTranslator(_transport, TimeSpan.FromSeconds(20), new HttpRetry(log: m => _log.Info("translate", m)));
         _studyService = new StudyCardService(_transport, TimeSpan.FromSeconds(30), new HttpRetry(log: m => _log.Info("study", m)));
+        _contextExplainService = new ContextExplainService(_transport, timeout: TimeSpan.FromSeconds(30), retry: new HttpRetry(log: m => _log.Info("deep-read", m)));
+        _contextExplainCoordinator = new ContextExplainSessionCoordinator(_contextExplainService);
         _visionService = new VisionTranslationService(_transport, TimeSpan.FromSeconds(35), new HttpRetry(log: m => _log.Info("vision", m)));
         _coordinator = new TranslationCoordinator(_translator, _cache, Post, _timings, _log, maxConcurrency: 2, postPartial: PostBackground);
         _theme = new ThemeManager(app) { Log = message => _log.Info("app", "theme: " + message) };
@@ -167,7 +173,31 @@ internal sealed class AppHost : IDisposable
                     req = req with { Model = modelOverride };
                 return _studyService.GenerateAsync(req, ct, onPartial);
             },
-            new VocabularyCardActions(_vocabulary, () => _settings));
+            new VocabularyCardActions(_vocabulary, () => _settings),
+            (selId, reqId, span) =>
+            {
+                var s = _settings;
+                var target = s.ResolvedTargetLanguage;
+                return new ContextExplainRequest(
+                    selId,
+                    reqId,
+                    span,
+                    s.ApiFormat,
+                    s.BaseUrl,
+                    s.ApiKey,
+                    s.Model,
+                    target.Code,
+                    target.PromptName,
+                    s.SourceLanguage,
+                    s.UseRelay,
+                    s.RelayPrefix,
+                    ServiceConfigId: $"{s.ApiFormat}:{s.UseRelay}",
+                    GlossaryText: null,
+                    IncludeGlossary: false);
+            },
+            _contextExplainCoordinator.ExplainActiveAsync,
+            () => _contextExplainCoordinator.CancelActive(),
+            () => ContextExplainService.IsProtocolSupported(_settings.ApiFormat));
         _popup.Configure(_settings.TextScale, _settings.ShowOriginalByDefault);
         _vision = new VisionController(
             _popup,
@@ -195,6 +225,7 @@ internal sealed class AppHost : IDisposable
             if (_vision.RetryLast()) return;
             Dispatch(new SessionEvent.UserRetry());
         };
+        _popup.RereadRequested += RereadSelection;
         _popup.SettingsRequested += _windows.OpenSettings;
         _popup.TextScaleChanged += scale => { _settings.TextScale = scale; _saver.ScheduleSave(); };
         _popup.ShowOriginalChanged += show => { _settings.ShowOriginalByDefault = show; _saver.ScheduleSave(); };
@@ -452,6 +483,7 @@ internal sealed class AppHost : IDisposable
         switch (e.Signal)
         {
             case InputSignal.MouseDown:
+                _dragStart = e.Point;
                 if (!_popup.HitTest(e.Point))
                 {
                     if (_popup.IsStudyVisible) _popup.HideStudy();
@@ -462,7 +494,8 @@ internal sealed class AppHost : IDisposable
 
             case InputSignal.MouseUp:
                 if (_popup.HitTest(e.Point)) return;
-                _probes.NotePointer(e.Point);
+                _probes.NotePointer(e.Point, _dragStart);
+                _dragStart = null;
                 _triggerTimestamp = Stopwatch.GetTimestamp();
                 Dispatch(new SessionEvent.TriggerReceived(TriggerKind.MouseUp));
                 break;
@@ -508,6 +541,37 @@ internal sealed class AppHost : IDisposable
         var root = hwnd == IntPtr.Zero ? IntPtr.Zero : NativeMethods.GetAncestor(hwnd, NativeMethods.GA_ROOT);
         var isSource = _tracker.IsTracking && (root == _tracker.Root || hwnd == _tracker.Root);
         Dispatch(new SessionEvent.ForegroundChanged(isOurs || isSource));
+    }
+
+    private bool _rereading;
+
+    // Only the labelled button invokes this path. Auto selection must never synthesize Ctrl+C.
+    private async void RereadSelection(PopupWindow window)
+    {
+        if (_rereading || _vision.IsActive || _session.State != SessionState.ShowingTranslation
+            || _session.CurrentSelection is not { Origin: SelectionOrigin.UiAutomation } source) return;
+        var id = _session.CurrentSelectionId;
+        bool IsSource() => source.SourceWindow != 0 && NativeMethods.GetForegroundWindow().ToInt64() == source.SourceWindow;
+        if (!IsSource()) { window.ShowNotice(Loc.T("Popup_RereadFailed")); return; }
+
+        _rereading = true;
+        string? text;
+        try { text = await ClipboardFallback.CaptureSelectionAsync(); }
+        catch (Exception ex)
+        {
+            _log.Warn("reread", $"clipboard capture failed: {ex.GetType().Name}: {ex.Message}");
+            text = null;
+        }
+        finally { _rereading = false; }
+        if (_session.CurrentSelectionId != id || _session.State != SessionState.ShowingTranslation
+            || _vision.IsActive || !IsSource()) return;
+        if (string.IsNullOrWhiteSpace(text)) { window.ShowNotice(Loc.T("Popup_RereadFailed")); return; }
+        if (text.Trim().Length > _settings.MaxChars) { window.ShowNotice(Loc.T("Popup_RereadLimit", _settings.MaxChars)); return; }
+        if (SelectionSummary.IsEquivalentText(text, source.Text)) { window.ShowNotice(Loc.T("Popup_RereadSame")); return; }
+
+        _probes.SetPendingClipboardText(text);
+        _triggerTimestamp = Stopwatch.GetTimestamp();
+        Dispatch(new SessionEvent.TriggerReceived(TriggerKind.Hotkey));
     }
 
     private void TranslateClipboard()
@@ -567,6 +631,7 @@ internal sealed class AppHost : IDisposable
         if (serviceChanged)
         {
             _studyService.ClearVolatileCache();
+            _contextExplainService.ClearCache();
             _visionService.ClearVolatileCache();
             _log.Info("settings", $"service: format={_settings.ApiFormat} target={_settings.TargetLanguage} model={_settings.Model} vision={_settings.VisionModel} relay={_settings.UseRelay} host={ServiceLabels.HostOf(_settings)}");
         }
@@ -672,6 +737,8 @@ internal sealed class AppHost : IDisposable
 
         SafeDispose(_vision);
         _studyService.ClearVolatileCache();
+        _contextExplainCoordinator.Dispose();
+        _contextExplainService.ClearCache();
         _visionService.ClearVolatileCache();
         _activateWait?.Unregister(null);
         _activateEvent?.Dispose();

@@ -300,6 +300,49 @@ test.describe("生词本: 学习卡片星标", () => {
 });
 
 test.describe("生词本页面", () => {
+  test("两个标签页答相同的第一题, 同一次重试与分开的两次回答不会混淆", async ({ context, extensionId, serviceWorker }) => {
+    const { entries, expected } = require("../shared/review-round-sample.json");
+    await seed(serviceWorker, { schemaVersion: 2, entries });
+    const tabs = [await openVocabulary(context, extensionId), await openVocabulary(context, extensionId)];
+    try {
+      for (const tab of tabs) {
+        await tab.locator("#reviewStart").click();
+        await tab.locator("#reviewReveal").click();
+        await expect(tab.locator("#reviewPrompt b")).toHaveText("put off");
+      }
+      await Promise.all(tabs.map((tab) => tab.locator("#reviewRemember").click()));
+      for (const tab of tabs) await expect(tab.locator("#reviewPrompt")).toHaveText(expected.q2PromptText);
+      const book = await readVocabulary(serviceWorker);
+      const score = book.entries.find((e) => e.id === expected.selectedIds[0]).review;
+      expect(score.right).toBe(2);
+      expect(new Set(book.reviewReceipts.map((r) => r.attemptId)).size).toBe(2);
+      const retry = await tabs[0].evaluate((r) => chrome.runtime.sendMessage({ type: "BILI_VOCAB_REVIEW", ...r }), book.reviewReceipts[0]);
+      expect(retry).toMatchObject({ ok: true, deduplicated: true, review: score });
+      expect((await entriesOf(serviceWorker)).find((e) => e.id === expected.selectedIds[0]).review).toEqual(score);
+    } finally {
+      await Promise.all(tabs.map((tab) => tab.close()));
+    }
+  });
+
+  test("复习填空答案保留原句中的大小写、变形和连续空格", async ({ context, extensionId, serviceWorker }) => {
+    const { entries, expected } = structuredClone(require("../shared/review-round-sample.json"));
+    const target = entries.find((e) => e.id === expected.selectedIds[1]);
+    const surface = "CHARGED   extra";
+    Object.assign(target.contexts[0], { text: "They " + surface + " a fee for late returns.", start: 5, end: 5 + surface.length });
+    await seed(serviceWorker, { schemaVersion: 2, entries });
+    const vocab = await openVocabulary(context, extensionId);
+    try {
+      await vocab.locator("#reviewStart").click();
+      await vocab.locator("#reviewSkip").click();
+      await expect(vocab.locator("#reviewPrompt")).toHaveText(expected.q2PromptText);
+      await vocab.locator("#reviewReveal").click();
+      // toHaveText normalizes spaces. innerText tests what the browser actually lays out.
+      expect(await vocab.locator("#reviewMeaning").innerText()).toBe(surface + " (charge) — " + target.meaning);
+    } finally {
+      await vocab.close();
+    }
+  });
+
   test("列表最新的在前, 显示条数和上限, 默认显示最新一条的详情, 点别的条目看详情", async ({ context, extensionId, serviceWorker }) => {
     await seed(serviceWorker, SEED);
     const vocab = await openVocabulary(context, extensionId);

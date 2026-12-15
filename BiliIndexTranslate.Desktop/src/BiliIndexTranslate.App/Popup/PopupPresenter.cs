@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Threading;
 using BiliIndexTranslate.App.Native;
 using BiliIndexTranslate.App.Vocabulary;
+using BiliIndexTranslate.Core.ContextExplain;
 using BiliIndexTranslate.Core.Diagnostics;
 using BiliIndexTranslate.Core.Geometry;
 using BiliIndexTranslate.Core.Selection;
@@ -29,9 +30,15 @@ internal sealed class PopupPresenter : IDisposable
     private readonly SpeechPlayer _speech;
     private readonly Func<string> _sourceLanguage;
     private readonly Func<string, string?, Action<StudyDeckResult>, CancellationToken, Task<StudyDeckResult>>? _studyProvider;
+    private readonly Func<long, long, ContextTargetSpan, ContextExplainRequest>? _buildContextRequest;
+    private readonly Func<ContextExplainRequest, CancellationToken, Task<ContextExplainResult?>>? _contextExplainProvider;
+    private readonly Func<bool>? _isDeepReadAvailable;
     private readonly Dispatcher _dispatcher;
     private readonly List<PopupWindow> _pinned = new();
     private readonly VocabularyCardActions? _vocabulary;
+    private readonly DeepReadController _deepRead;
+    private PopupWindow? _deepReadOwner;
+    private long _deepReadSelectionSeq;
 
     private PopupWindow? _window;
     private AnchorRect? _anchor;
@@ -56,7 +63,11 @@ internal sealed class PopupPresenter : IDisposable
         SpeechPlayer speech,
         Func<string> sourceLanguage,
         Func<string, string?, Action<StudyDeckResult>, CancellationToken, Task<StudyDeckResult>>? studyProvider = null,
-        VocabularyCardActions? vocabulary = null)
+        VocabularyCardActions? vocabulary = null,
+        Func<long, long, ContextTargetSpan, ContextExplainRequest>? buildContextRequest = null,
+        Func<ContextExplainRequest, CancellationToken, Task<ContextExplainResult?>>? contextExplainProvider = null,
+        Action? cancelContextExplain = null,
+        Func<bool>? isDeepReadAvailable = null)
     {
         _monitors = monitors;
         _log = log;
@@ -65,6 +76,10 @@ internal sealed class PopupPresenter : IDisposable
         _sourceLanguage = sourceLanguage;
         _studyProvider = studyProvider;
         _vocabulary = vocabulary;
+        _buildContextRequest = buildContextRequest;
+        _contextExplainProvider = contextExplainProvider;
+        _isDeepReadAvailable = isDeepReadAvailable;
+        _deepRead = new DeepReadController(cancelContextExplain);
         _dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
         if (_vocabulary is not null) _vocabulary.Changed += OnVocabularyChanged;
     }
@@ -81,6 +96,7 @@ internal sealed class PopupPresenter : IDisposable
     public event Action? PinRequested;
     public event Action? CloseRequested;
     public event Action? RetryRequested;
+    public event Action<PopupWindow>? RereadRequested;
     public event Action? SettingsRequested;
     public event Action<double>? TextScaleChanged;
     public event Action<bool>? ShowOriginalChanged;
@@ -152,38 +168,64 @@ internal sealed class PopupPresenter : IDisposable
 
     private PopupWindow CreateWindow()
     {
-        var w = new PopupWindow { VocabularyActions = _vocabulary };
+        var w = new PopupWindow
+        {
+            VocabularyActions = _vocabulary,
+            DeepReadAvailable = CanDeepRead,
+        };
         w.EnsureHandle();
         w.ApplyTextScale(_textScale);
         w.SetShowOriginal(_showOriginal);
         w.PinRequested += () => PinRequested?.Invoke();
         w.CloseRequested += () => { if (ReferenceEquals(w, _window)) CloseRequested?.Invoke(); else ClosePinned(w); };
         w.RetryRequested += () => RetryRequested?.Invoke();
+        w.RereadRequested += () => { if (ReferenceEquals(w, _window) && _visible) RereadRequested?.Invoke(w); };
         w.SettingsRequested += () => SettingsRequested?.Invoke();
         w.StudyRequested += () => ToggleStudy(w);
+        w.DeepReadRequested += () => ToggleDeepRead(w);
+        w.DeepReadTokenPicked += (idx, shift) => PickDeepReadToken(w, idx, shift);
+        w.DeepReadConfirmRequested += () => ConfirmDeepRead(w);
+        w.DeepReadClosed += () => CloseDeepRead(w);
+        w.DeepReadEvidenceClicked += idx => ToggleDeepReadEvidence(w, idx);
+        w.DeepReadSaveRequested += () => SaveDeepReadResult(w);
         w.SpeakRequested += slow => SpeakOriginal(w, slow);
         w.OriginalToggled += show => { _showOriginal = show; ShowOriginalChanged?.Invoke(show); Replace(); };
         w.SizeChanged += (_, _) =>
         {
             if (ReferenceEquals(w, _window) && _visible && !_placing) Replace();
+            if (w.IsPinned) FitPinned(w);
             if (_studyVisible && ReferenceEquals(w, _studyOwner) && _studyWindow is { HasBeenDragged: false }) PlaceStudy(animate: false);
         };
         w.Moved += () =>
         {
+            if (w.IsPinned) FitPinned(w);
             if (_studyVisible && ReferenceEquals(w, _studyOwner) && _studyWindow is { HasBeenDragged: false }) PlaceStudy(animate: false);
-            PublishRects();
+            if (!w.IsPinned) PublishRects();
         };
         return w;
     }
 
     // ---- state entry points (UI thread) ----------------------------------------------------------
 
+    private bool CanDeepRead => _buildContextRequest is not null && _contextExplainProvider is not null
+        && (_isDeepReadAvailable?.Invoke() ?? true);
+
+    // A cached translation may bypass ShowLoading. Retire only the reused live card's preview;
+    // a pinned card with its own pending explanation must remain independent.
+    private PopupWindow PrepareLiveCard()
+    {
+        var w = Window;
+        CloseDeepRead(w);
+        w.DeepReadAvailable = CanDeepRead;
+        return w;
+    }
+
     public void ShowLoading(SelectionSnapshot snapshot, string? caption)
     {
         if (snapshot.Anchor is null) return;
         var created = _window is null;
         var sw = Stopwatch.StartNew();
-        var w = Window;
+        var w = PrepareLiveCard();
         _speech.Stop();
         if (_studyVisible && ReferenceEquals(_studyOwner, w)) HideStudy();
         w.ShowLoading(snapshot, caption);
@@ -199,8 +241,9 @@ internal sealed class PopupPresenter : IDisposable
     {
         if (snapshot.Anchor is null) return;
         var sw = Stopwatch.StartNew();
-        var w = Window;
+        var w = PrepareLiveCard();
         w.ShowTranslation(snapshot, result.Translation, caption);
+        if (result.UnconfirmedEnd) w.ShowNotice(Loc.T("Popup_Unconfirmed"));
         Present(snapshot.Anchor, firstShow: !_visible);
         _timings.Record(TimingCategory.Render, sw.Elapsed.TotalMilliseconds);
     }
@@ -209,7 +252,7 @@ internal sealed class PopupPresenter : IDisposable
     public void ShowPartialTranslation(SelectionSnapshot snapshot, string partial, string? caption)
     {
         if (snapshot.Anchor is null) return;
-        var w = Window;
+        var w = PrepareLiveCard();
         w.ShowTranslation(snapshot, partial, caption, partial: true);
         Present(snapshot.Anchor, firstShow: !_visible);
     }
@@ -217,7 +260,7 @@ internal sealed class PopupPresenter : IDisposable
     public void ShowVisionTranslation(SelectionSnapshot snapshot, string translation, string? caption)
     {
         if (snapshot.Anchor is null) return;
-        var w = Window;
+        var w = PrepareLiveCard();
         w.ShowTranslation(snapshot, translation, caption);
         Present(snapshot.Anchor, firstShow: !_visible);
     }
@@ -225,7 +268,7 @@ internal sealed class PopupPresenter : IDisposable
     public void ShowError(SelectionSnapshot snapshot, TranslationError error, string? caption)
     {
         if (snapshot.Anchor is null) return;
-        var w = Window;
+        var w = PrepareLiveCard();
         _speech.Stop();
         if (_studyVisible && ReferenceEquals(_studyOwner, w)) HideStudy();
         w.ShowError(snapshot, error, caption);
@@ -245,6 +288,7 @@ internal sealed class PopupPresenter : IDisposable
         if (_window is null) return;
         _speech.Stop();
         if (_studyVisible && ReferenceEquals(_studyOwner, _window)) HideStudy();
+        CloseDeepRead(_window);
         _visible = false;
         _anchor = null;
         _lastSide = null;
@@ -539,10 +583,25 @@ internal sealed class PopupPresenter : IDisposable
 
     private void ClosePinned(PopupWindow w)
     {
+        CloseDeepRead(w);
         if (_studyVisible && ReferenceEquals(_studyOwner, w)) HideStudy();
         _speech.Stop();
         _pinned.Remove(w);
         try { w.Close(); } catch (Exception) { /* already closed */ }
+        PublishRects();
+    }
+
+    private void FitPinned(PopupWindow w)
+    {
+        if (w.CardPhysicalRect() is not { } card || w.PhysicalRect() is not { } window) return;
+        var monitor = _monitors.FromRect(card);
+        ApplySizeLimits(w, monitor);
+        var fit = PopupPlacer.ClampPinnedCard(card, monitor);
+        if (fit != card)
+            NativeMethods.SetWindowPos(w.Hwnd, NativeMethods.HWND_TOPMOST,
+                window.Left + fit.Left - card.Left, window.Top + fit.Top - card.Top, 0, 0,
+                NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+        // The input hook needs the expanded bounds even if the card did not move.
         PublishRects();
     }
 
@@ -616,13 +675,120 @@ internal sealed class PopupPresenter : IDisposable
 
     private static void ApplySizeLimits(PopupWindow w, MonitorArea monitor)
     {
-        var (maxW, maxH) = PopupPlacer.MaxCardSize(monitor);
+        var (maxW, _) = PopupPlacer.MaxCardSize(monitor);
         var scale = monitor.Scale;
-        w.SetSizeLimits(maxW / scale, Math.Max(48, maxH / scale - 56));
+        w.SetSizeLimits(maxW / scale, PopupPlacer.MaxBodyHeightLogical(monitor),
+            PopupPlacer.MaxDeepReadBodyHeightLogical(monitor));
+    }
+
+    // ---- R1 deep-read panel (local pick -> confirm -> explain; close cancels only deep-read) ----
+
+    private void ToggleDeepRead(PopupWindow owner)
+    {
+        if (!CanDeepRead)
+        {
+            owner.ShowNotice(Loc.T("DeepRead_Unsupported"));
+            return;
+        }
+        if (_deepRead.IsOpen && ReferenceEquals(_deepReadOwner, owner))
+        {
+            CloseDeepRead(owner);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(owner.CurrentSource)) return;
+        if (_deepReadOwner is not null && !ReferenceEquals(_deepReadOwner, owner))
+            CloseDeepRead(_deepReadOwner);
+
+        _deepReadOwner = owner;
+        _deepRead.Open(++_deepReadSelectionSeq, owner.CurrentSource);
+        owner.RenderDeepRead(_deepRead);
+    }
+
+    private void PickDeepReadToken(PopupWindow owner, int tokenIndex, bool extendRange)
+    {
+        if (!ReferenceEquals(_deepReadOwner, owner) || !_deepRead.IsOpen) return;
+        _deepRead.SelectToken(tokenIndex, extendRange);
+        owner.RenderDeepRead(_deepRead);
+    }
+
+    private async void ConfirmDeepRead(PopupWindow owner)
+    {
+        if (!ReferenceEquals(_deepReadOwner, owner) || _deepRead.PendingSpan is null
+            || _buildContextRequest is null || _contextExplainProvider is null) return;
+        if (!string.Equals(_deepRead.Paragraph, owner.CurrentSource, StringComparison.Ordinal))
+        {
+            CloseDeepRead(owner);
+            return;
+        }
+        if (!CanDeepRead)
+        {
+            owner.ShowNotice(Loc.T("DeepRead_Unsupported"));
+            return;
+        }
+        var selection = _deepRead.SelectionId;
+        try
+        {
+            var task = _deepRead.ConfirmExplainAsync(_buildContextRequest, _contextExplainProvider);
+            if (!task.IsCompleted) owner.RenderDeepRead(_deepRead);
+            await task;
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("deep-read", $"confirm failed: {ex.GetType().Name}");
+        }
+        if (ReferenceEquals(_deepReadOwner, owner) && selection == _deepRead.SelectionId)
+            owner.RenderDeepRead(_deepRead);
+    }
+
+    private void ToggleDeepReadEvidence(PopupWindow owner, int index)
+    {
+        if (!ReferenceEquals(_deepReadOwner, owner) || !_deepRead.IsOpen) return;
+        _deepRead.ToggleEvidenceHighlight(index);
+        owner.RenderDeepRead(_deepRead);
+    }
+
+    private void CloseDeepRead(PopupWindow owner)
+    {
+        if (!ReferenceEquals(_deepReadOwner, owner)) return;
+        _deepRead.Close();
+        _deepReadOwner = null;
+        owner.RenderDeepRead(_deepRead);
+    }
+
+    private void SaveDeepReadResult(PopupWindow owner)
+    {
+        if (!ReferenceEquals(_deepReadOwner, owner) || _deepRead.Result is not { } res || _vocabulary is null) return;
+        var saved = _vocabulary.SavedSensesForContextExplain(res);
+        if (saved.Count == 0)
+        {
+            owner.FlashCaption(_vocabulary.SaveContextExplainNewWord(res));
+            return;
+        }
+
+        // Multiple existing senses (or existing sense with contexts): show explicit menu, never auto-merge by spelling.
+        var menu = new System.Windows.Controls.ContextMenu();
+        foreach (var sense in saved)
+        {
+            var count = sense.Contexts?.Count ?? 0;
+            var item = new System.Windows.Controls.MenuItem
+            {
+                Header = Loc.T("Vocab_AddContextMenu", count, Core.Vocabulary.VocabularyContext.MaxPerEntry, Core.Vocabulary.VocabularyStarMenu.MeaningLabel(sense)),
+                IsEnabled = count < Core.Vocabulary.VocabularyContext.MaxPerEntry,
+            };
+            var senseId = sense.Id;
+            item.Click += (_, _) => owner.FlashCaption(_vocabulary.AddContextToSense(senseId, res));
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new System.Windows.Controls.Separator());
+        var newSenseItem = new System.Windows.Controls.MenuItem { Header = Loc.T("Vocab_MenuNewSense") };
+        newSenseItem.Click += (_, _) => owner.FlashCaption(_vocabulary.SaveContextExplainNewSense(res));
+        menu.Items.Add(newSenseItem);
+        menu.IsOpen = true;
     }
 
     public void Dispose()
     {
+        if (_deepReadOwner is { } owner) CloseDeepRead(owner);
         if (_vocabulary is not null) _vocabulary.Changed -= OnVocabularyChanged;
         HideStudy();
         if (_studyWindow is not null)

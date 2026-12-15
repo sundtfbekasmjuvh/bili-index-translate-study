@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls.Primitives;
@@ -10,6 +11,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using BiliIndexTranslate.App.Native;
 using BiliIndexTranslate.App.Vocabulary;
+using BiliIndexTranslate.Core.ContextExplain;
 using BiliIndexTranslate.Core.Geometry;
 using BiliIndexTranslate.Core.Localization;
 using BiliIndexTranslate.Core.Selection;
@@ -45,6 +47,9 @@ public partial class PopupWindow : Window, IPopupSurface
     private int _noticeGen;
 
     private double _textScale = 1.0;
+    private double _maxBodyHeight = 320;
+    private double _maxDeepReadBodyHeight = 320;
+    private IReadOnlyList<DeepReadToken>? _renderedTokens;
     private ReadingLayout _layout = ReadingLayout.Paragraph;
     private bool _showOriginal;
     private bool _dragging;
@@ -68,8 +73,15 @@ public partial class PopupWindow : Window, IPopupSurface
     public event Action? PinRequested;
     public event Action? CloseRequested;
     public event Action? RetryRequested;
+    public event Action? RereadRequested;
     public event Action? SettingsRequested;
     public event Action? StudyRequested;
+    public event Action? DeepReadRequested;
+    public event Action<int, bool>? DeepReadTokenPicked;
+    public event Action? DeepReadConfirmRequested;
+    public event Action? DeepReadClosed;
+    public event Action<int>? DeepReadEvidenceClicked;
+    public event Action? DeepReadSaveRequested;
     /// <summary>Raised by the speaker button; the argument is true for Shift+click (slow).</summary>
     public event Action<bool>? SpeakRequested;
     public event Action<bool>? OriginalToggled;
@@ -80,6 +92,7 @@ public partial class PopupWindow : Window, IPopupSurface
     public bool IsPinned { get; private set; }
     public string? CurrentTranslation { get; private set; }
     public string? CurrentSource { get; private set; }
+    public bool DeepReadAvailable { get; set; }
 
     /// <summary>What the star talks to; set by the presenter.</summary>
     internal VocabularyCardActions? VocabularyActions { get; set; }
@@ -125,12 +138,16 @@ public partial class PopupWindow : Window, IPopupSurface
         CurrentSource = snapshot.Text;
         CurrentTranslation = null;
         _layout = ReadingLayoutClassifier.Classify(snapshot.Text, null);
+        SelectionBar.Visibility = Visibility.Collapsed;
         LoadingPanel.Visibility = Visibility.Visible;
         ErrorPanel.Visibility = Visibility.Collapsed;
         BodyScroll.Visibility = Visibility.Collapsed;
         OriginalPanel.Visibility = Visibility.Collapsed;
         Footer.Visibility = Visibility.Collapsed;
         StudyButton.Visibility = Visibility.Collapsed;
+        DeepReadButton.Visibility = Visibility.Collapsed;
+        DeepReadPanel.Visibility = Visibility.Collapsed;
+        ApplyBodyHeightBudget();
         SpeakButton.Visibility = Visibility.Collapsed;
         SaveWordButton.Visibility = Visibility.Collapsed;
         SetStudyOpen(false);
@@ -158,9 +175,19 @@ public partial class PopupWindow : Window, IPopupSurface
         LoadingPanel.Visibility = Visibility.Collapsed;
         ErrorPanel.Visibility = Visibility.Collapsed;
         BodyScroll.Visibility = Visibility.Visible;
-        if (!partial) BodyScroll.ScrollToTop();
+        if (!partial)
+        {
+            BodyScroll.ScrollToTop();
+            ShowSelectionCount(snapshot);
+        }
         Footer.Visibility = Visibility.Visible;
         StudyButton.Visibility = hasSource && !partial ? Visibility.Visible : Visibility.Collapsed;
+        DeepReadButton.Visibility = hasSource && !partial && DeepReadAvailable ? Visibility.Visible : Visibility.Collapsed;
+        if (!partial)
+        {
+            DeepReadPanel.Visibility = Visibility.Collapsed;
+            ApplyBodyHeightBudget();
+        }
         SpeakButton.Visibility = StudyButton.Visibility;
         SaveWordButton.Visibility = hasSource && !partial ? Visibility.Visible : Visibility.Collapsed;
         if (hasSource && !partial) RefreshVocabularyStar();
@@ -202,16 +229,22 @@ public partial class PopupWindow : Window, IPopupSurface
             TranslationErrorKind.InvalidResponse => Loc.T("Error_Invalid"),
             _ => Loc.T("Popup_Failed"),
         };
-        var hint = ErrorText.Hint(error, Loc.Instance.Language);
+        var incomplete = error.TextKey == "Err_IncompleteTranslation";
+        var hint = incomplete ? null : ErrorText.Hint(error, Loc.Instance.Language);
         ErrorMessage.Text = ErrorText.Message(error, Loc.Instance.Language);
         ErrorHint.Text = hint ?? string.Empty;
         ErrorHint.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
         LoadingPanel.Visibility = Visibility.Collapsed;
-        BodyScroll.Visibility = Visibility.Collapsed;
+        // Leave already rendered partial text readable beneath the error. Copy/save remain disabled.
+        if (!incomplete) BodyScroll.Visibility = Visibility.Collapsed;
         OriginalPanel.Visibility = Visibility.Collapsed;
+        SelectionBar.Visibility = Visibility.Collapsed;
         ErrorPanel.Visibility = Visibility.Visible;
         Footer.Visibility = Visibility.Visible;
         StudyButton.Visibility = Visibility.Collapsed;
+        DeepReadButton.Visibility = Visibility.Collapsed;
+        DeepReadPanel.Visibility = Visibility.Collapsed;
+        ApplyBodyHeightBudget();
         SpeakButton.Visibility = Visibility.Collapsed;
         SaveWordButton.Visibility = Visibility.Collapsed;
         SetStudyOpen(false);
@@ -221,6 +254,22 @@ public partial class PopupWindow : Window, IPopupSurface
         PinButton.IsEnabled = false;
         ApplyTypography();
         RaiseLiveRegionChanged(ErrorMessage);
+    }
+
+    private void ShowSelectionCount(SelectionSnapshot snapshot)
+    {
+        SelectionBar.Visibility = snapshot.Origin is SelectionOrigin.UiAutomation or SelectionOrigin.Clipboard
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (SelectionBar.Visibility != Visibility.Visible) return;
+        RereadButton.Visibility = !IsPinned && snapshot.Origin == SelectionOrigin.UiAutomation
+            ? Visibility.Visible : Visibility.Collapsed;
+        var text = snapshot.Text.Trim();
+        SelectionCount.Text = SelectionSummary.EnglishWords(text) switch
+        {
+            0 => Loc.T("Popup_Chars", text.Length),
+            1 => Loc.T(snapshot.ShortRead ? "Popup_ShortRead" : "Popup_OneWord"),
+            var n => Loc.T("Popup_Words", n),
+        };
     }
 
     public void SetShowOriginal(bool show)
@@ -249,16 +298,34 @@ public partial class PopupWindow : Window, IPopupSurface
         Card.Cursor = pinned ? Cursors.SizeAll : null;
         if (pinned)
         {
+            RereadButton.Visibility = Visibility.Collapsed;
             SetCaption(Loc.T("Popup_PinnedCaption"));
             SetControlsVisible(true);
         }
     }
 
     /// <summary>Applies the per-monitor size limits; values are logical units for this window's DPI.</summary>
-    public void SetSizeLimits(double maxCardWidth, double maxBodyHeight)
+    public void SetSizeLimits(double maxCardWidth, double maxBodyHeight, double maxDeepReadBodyHeight)
     {
         Card.MaxWidth = Math.Max(120, maxCardWidth);
-        BodyScroll.MaxHeight = Math.Max(48, maxBodyHeight);
+        _maxBodyHeight = Math.Max(48, maxBodyHeight);
+        _maxDeepReadBodyHeight = maxDeepReadBodyHeight;
+        ApplyBodyHeightBudget();
+    }
+
+    private void ApplyBodyHeightBudget()
+    {
+        if (DeepReadPanel.Visibility == Visibility.Visible)
+        {
+            var (translationMax, deepReadMax, tokensMax) = PopupPlacer.SplitDeepReadBodyHeights(_maxDeepReadBodyHeight);
+            BodyScroll.MaxHeight = translationMax;
+            DeepReadScroll.MaxHeight = deepReadMax;
+            DeepReadTokensScroll.MaxHeight = tokensMax;
+        }
+        else
+        {
+            BodyScroll.MaxHeight = _maxBodyHeight;
+        }
     }
 
     public void ApplyTextScale(double scale)
@@ -287,12 +354,29 @@ public partial class PopupWindow : Window, IPopupSurface
 
     public void ScrollBy(int wheelDelta)
     {
-        if (BodyScroll.Visibility != Visibility.Visible) return;
         var lines = -wheelDelta / 120.0 * 3;
+        if (DeepReadPanel.Visibility == Visibility.Visible)
+        {
+            // At the end of the token list keep scrolling into the preview/actions, not in place.
+            if (TryScrollHovered(DeepReadTokensScroll, lines * 20) || TryScrollHovered(DeepReadScroll, lines * 20))
+                return;
+        }
+        if (BodyScroll.Visibility != Visibility.Visible) return;
         BodyScroll.ScrollToVerticalOffset(BodyScroll.VerticalOffset + lines * TranslationText.LineHeight);
     }
 
-    public bool CanScroll => BodyScroll.Visibility == Visibility.Visible && BodyScroll.ScrollableHeight > 0;
+    private static bool TryScrollHovered(ScrollViewer viewer, double delta)
+    {
+        if (!viewer.IsMouseOver || viewer.ScrollableHeight <= 0) return false;
+        var offset = Math.Clamp(viewer.VerticalOffset + delta, 0, viewer.ScrollableHeight);
+        if (Math.Abs(offset - viewer.VerticalOffset) < 0.01) return false;
+        viewer.ScrollToVerticalOffset(offset);
+        return true;
+    }
+
+    public bool CanScroll =>
+        (BodyScroll.Visibility == Visibility.Visible && BodyScroll.ScrollableHeight > 0) ||
+        (DeepReadPanel.Visibility == Visibility.Visible && (DeepReadScroll.ScrollableHeight > 0 || DeepReadTokensScroll.ScrollableHeight > 0));
 
     private void SetControlsVisible(bool visible)
     {
@@ -352,7 +436,7 @@ public partial class PopupWindow : Window, IPopupSurface
         Caption.Text = _caption.SetBase(text);
     }
 
-    private void FlashCaption(string text)
+    internal void FlashCaption(string text)
     {
         _captionFlashGen = _caption.Flash(text);
         Caption.Text = _caption.Current;
@@ -436,12 +520,180 @@ public partial class PopupWindow : Window, IPopupSurface
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
+    private void OnRereadClick(object sender, RoutedEventArgs e) => RereadRequested?.Invoke();
     private void OnRetryClick(object sender, RoutedEventArgs e) => RetryRequested?.Invoke();
     private void OnSettingsClick(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
     private void OnSpeakClick(object sender, RoutedEventArgs e)
         => SpeakRequested?.Invoke((Keyboard.Modifiers & ModifierKeys.Shift) != 0);
 
     private void OnStudyClick(object sender, RoutedEventArgs e) => StudyRequested?.Invoke();
+
+    private void OnDeepReadClick(object sender, RoutedEventArgs e) => DeepReadRequested?.Invoke();
+
+    private void OnDeepReadCloseClick(object sender, RoutedEventArgs e) => DeepReadClosed?.Invoke();
+
+    private void OnDeepReadConfirmClick(object sender, RoutedEventArgs e) => DeepReadConfirmRequested?.Invoke();
+
+    private void OnDeepReadSaveClick(object sender, RoutedEventArgs e) => DeepReadSaveRequested?.Invoke();
+
+    public void RenderDeepRead(DeepReadController controller)
+    {
+        if (!controller.IsOpen)
+        {
+            DeepReadPanel.Visibility = Visibility.Collapsed;
+            DeepReadTokensPanel.Children.Clear();
+            _renderedTokens = null;
+            DeepReadResultPanel.Visibility = Visibility.Collapsed;
+            ApplyBodyHeightBudget();
+            return;
+        }
+
+        var wasCollapsed = DeepReadPanel.Visibility != Visibility.Visible;
+        DeepReadPanel.Visibility = Visibility.Visible;
+        ApplyBodyHeightBudget();
+        if (wasCollapsed)
+        {
+            DeepReadScroll.ScrollToTop();
+            DeepReadTokensScroll.ScrollToTop();
+        }
+
+        var tokenStyle = TryFindResource("TextActionButton") as Style;
+        // Keep the same buttons and picker scroll position when choosing a phrase or viewing evidence.
+        if (!ReferenceEquals(_renderedTokens, controller.Tokens))
+        {
+            _renderedTokens = controller.Tokens;
+            DeepReadTokensPanel.Children.Clear();
+            foreach (var tok in controller.Tokens)
+            {
+                var btn = new Button
+                {
+                    Content = tok.Text,
+                    Padding = new Thickness(4, 1, 4, 1),
+                    Margin = new Thickness(0, 0, 3, 3),
+                    FontSize = 11.5,
+                    Style = tokenStyle,
+                    Tag = tok.Index,
+                };
+                AutomationProperties.SetAutomationId(btn, $"DeepReadToken{tok.Index}");
+                btn.Click += (_, _) => DeepReadTokenPicked?.Invoke(tok.Index, (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+                DeepReadTokensPanel.Children.Add(btn);
+            }
+        }
+
+        var resultWasVisible = DeepReadResultPanel.Visibility == Visibility.Visible;
+        DeepReadPickHint.Visibility = controller.Stage == DeepReadStage.PickingTarget ? Visibility.Visible : Visibility.Collapsed;
+        DeepReadPreviewBox.Visibility = controller.PendingSpan is not null ? Visibility.Visible : Visibility.Collapsed;
+        DeepReadStatusText.Visibility = Visibility.Collapsed;
+        DeepReadResultPanel.Visibility = Visibility.Collapsed;
+        DeepReadErrorPanel.Visibility = Visibility.Collapsed;
+
+        if (controller.PendingSpan is { } span)
+        {
+            RenderDeepReadPreviewSentence(span, controller.Result, controller.ActiveEvidenceIndex);
+            DeepReadScopeHint.Text = Loc.T("DeepRead_ConfirmHint", span.Target, span.Start, span.End);
+            DeepReadConfirmButton.Visibility = controller.Stage is DeepReadStage.PreviewReady or DeepReadStage.Failed
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        if (controller.Stage == DeepReadStage.InvalidTarget)
+        {
+            DeepReadStatusText.Text = Loc.T("DeepRead_InvalidSpan");
+            DeepReadStatusText.Visibility = Visibility.Visible;
+        }
+        else if (controller.Stage == DeepReadStage.Explaining)
+        {
+            DeepReadStatusText.Text = Loc.T("DeepRead_Explaining");
+            DeepReadStatusText.Visibility = Visibility.Visible;
+        }
+        else if (controller.Stage == DeepReadStage.Explained && controller.Result is { } res)
+        {
+            DeepReadResultPanel.Visibility = Visibility.Visible;
+            DeepReadTermText.Text = res.Answer.Term;
+            DeepReadMeaningText.Text = res.Answer.Meaning;
+            DeepReadEvidencePanel.Children.Clear();
+            var hasEv = res.Answer.Evidence.Count > 0;
+            DeepReadNoEvidenceText.Visibility = hasEv ? Visibility.Collapsed : Visibility.Visible;
+            for (var i = 0; i < res.Answer.Evidence.Count; i++)
+            {
+                var idx = i;
+                var ev = res.Answer.Evidence[i];
+                var chip = new Button
+                {
+                    Content = ev.Phrase,
+                    Padding = new Thickness(6, 1, 6, 1),
+                    Margin = new Thickness(0, 0, 4, 3),
+                    FontSize = 11,
+                    Style = tokenStyle,
+                    FontWeight = controller.ActiveEvidenceIndex == idx ? FontWeights.SemiBold : FontWeights.Normal,
+                };
+                chip.Click += (_, _) => DeepReadEvidenceClicked?.Invoke(idx);
+                DeepReadEvidencePanel.Children.Add(chip);
+            }
+            DeepReadSaveButton.Visibility = VocabularyActions is not null ? Visibility.Visible : Visibility.Collapsed;
+            RaiseLiveRegionChanged(DeepReadMeaningText);
+        }
+        else if (controller.Stage == DeepReadStage.Failed && controller.LastError is { } err)
+        {
+            DeepReadErrorPanel.Visibility = Visibility.Visible;
+            DeepReadErrorText.Text = ErrorText.Message(err, Loc.Instance.Language);
+            RaiseLiveRegionChanged(DeepReadErrorText);
+        }
+
+        var action = controller.Stage switch
+        {
+            DeepReadStage.PreviewReady => DeepReadConfirmButton,
+            DeepReadStage.Explained when !resultWasVisible => DeepReadSaveButton,
+            DeepReadStage.Failed => DeepReadRetryButton,
+            _ => null,
+        };
+        if (action is not null)
+        {
+            // Wait for the newly expanded content to be measured. An old action must not
+            // scroll a different preview back into view after close or target changes.
+            var selection = controller.SelectionId;
+            var pending = controller.PendingSpan;
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (action.IsVisible && selection == controller.SelectionId && pending == controller.PendingSpan)
+                    action.BringIntoView();
+            }, DispatcherPriority.Loaded);
+        }
+    }
+
+    private void RenderDeepReadPreviewSentence(ContextTargetSpan span, ContextExplainResult? result, int? activeEvidenceIdx)
+    {
+        DeepReadPreviewText.Inlines.Clear();
+        var s = span.Sentence;
+        AutomationProperties.SetName(DeepReadPreviewText, s);
+        ContextEvidenceSpan? highlight = null;
+        if (result is not null && activeEvidenceIdx is { } idx && idx >= 0 && idx < result.Answer.Evidence.Count)
+            highlight = result.Answer.Evidence[idx];
+
+        var cuts = new SortedSet<int> { 0, s.Length, span.Start, span.End };
+        if (highlight is not null)
+        {
+            cuts.Add(highlight.Start);
+            cuts.Add(highlight.End);
+        }
+
+        var pts = cuts.ToArray();
+        var accent = TryFindResource("Popup.Accent") as Brush;
+        for (var i = 0; i + 1 < pts.Length; i++)
+        {
+            var a = pts[i];
+            var b = pts[i + 1];
+            var run = new Run(s[a..b]);
+            if (a >= span.Start && b <= span.End)
+                run.FontWeight = FontWeights.Bold;
+            if (highlight is not null && a >= highlight.Start && b <= highlight.End && accent is not null)
+            {
+                run.Foreground = accent;
+                run.TextDecorations = TextDecorations.Underline;
+            }
+            DeepReadPreviewText.Inlines.Add(run);
+        }
+    }
 
     /// <summary>The star: adds the sentence (the original and final translation this window holds) to the vocabulary book, or removes it.</summary>
     private void OnSaveWordClick(object sender, RoutedEventArgs e)
@@ -467,6 +719,12 @@ public partial class PopupWindow : Window, IPopupSurface
     {
         SetShowOriginal(!_showOriginal);
         OriginalToggled?.Invoke(_showOriginal);
+        if (_showOriginal)
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (OriginalText.IsVisible)
+                    OriginalText.BringIntoView(new Rect(0, 0, 1, OriginalText.LineHeight));
+            }, DispatcherPriority.Loaded);
     }
 
     // Pinned windows can be dragged by their card; the window is never activated while dragging.

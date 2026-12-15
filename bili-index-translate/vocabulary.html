@@ -119,6 +119,7 @@
     .panel .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .panel.err { background: var(--err-bg); color: var(--err-ink); border-color: transparent; }
     .panel[hidden] { display: none; }
+    #reviewPrompt, #reviewMeaning, #reviewEvidence { white-space: pre-wrap; }
     #importTitle { font-weight: 600; }
     #importHint { color: var(--muted); }
     .copies { margin-top: 18px; }
@@ -153,6 +154,7 @@
         <input id="search" type="search" autocomplete="off" data-t-placeholder="vocab.searchPlaceholder" placeholder="Text, translation or meaning">
       </div>
       <div class="actions">
+        <button type="button" id="reviewStart" disabled data-t="vocab.reviewStart">Review 3</button>
         <button type="button" id="export" class="primary" disabled>Export to Anki</button>
         <button type="button" id="backupExport" disabled data-t="vocab.backupExport">Export backup</button>
         <button type="button" id="backupImport" disabled data-t="vocab.backupImport">Import backup</button>
@@ -169,6 +171,24 @@
       <div class="row">
         <button type="button" id="importConfirm" class="primary" data-t="vocab.importConfirm">Import</button>
         <button type="button" id="importCancel" data-t="vocab.importCancel">Cancel</button>
+      </div>
+    </div>
+
+    <div id="reviewPanel" class="panel" hidden>
+      <p id="reviewTitle"></p>
+      <p id="reviewReadOnly" class="banner" hidden data-t="vocab.reviewReadOnly">Read-only vocabulary: you can practice offline, but results are not saved.</p>
+      <p id="reviewPrompt" role="status" aria-live="polite"></p>
+      <div id="reviewAnswer" hidden>
+        <p id="reviewMeaning" role="status" aria-live="polite"></p>
+        <p id="reviewEvidence"></p>
+      </div>
+      <p id="reviewError" class="banner err" hidden role="alert"></p>
+      <div class="row">
+        <button type="button" id="reviewReveal" class="primary" data-t="vocab.reviewReveal">Reveal meaning</button>
+        <button type="button" id="reviewRemember" class="primary" hidden data-t="vocab.reviewRemember">Remember</button>
+        <button type="button" id="reviewAgain" hidden data-t="vocab.reviewAgain">Practice again</button>
+        <button type="button" id="reviewSkip" data-t="vocab.reviewSkip">Skip</button>
+        <button type="button" id="reviewClose" data-t="vocab.reviewClose">Close</button>
       </div>
     </div>
 

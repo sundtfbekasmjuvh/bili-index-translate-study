@@ -37,6 +37,135 @@ public class SelectionCardTests
     }
 
     [Fact]
+    public void TwoSentenceSelection_ReachesTheRequestIntact_AndShowsTheWordCount()
+    {
+        const string source = "The crew put off the launch when thick fog rolled in.\r\nThey will try again at dawn.";
+        using var ui = new UiSession(Name(), targetText: source);
+        ui.Guard(() =>
+        {
+            ui.SelectAll();
+            ui.WaitForCardText(Full);
+            Assert.Equal(source.ReplaceLineEndings(), RequestedText(Assert.Single(ui.Mock.ChatRequests)).ReplaceLineEndings());
+            var count = Retry.WhileNull(() => ui.FindInApp("SelectionCount"), TimeSpan.FromSeconds(3)).Result;
+            Assert.Equal("17 words", count?.Name);
+            Assert.NotNull(ui.FindInApp("RereadButton"));
+            ui.SaveCardPng("paragraph-selection.png");
+        });
+    }
+
+    [Fact]
+    public void LongParagraph_OneApprovedSentenceOnly_SendSaveAndCloseRemainReachable()
+    {
+        const string sentence = "The crew postponed the launch when thick fog rolled in.";
+        const string privateTerm = "SYNTHETIC_GLOSSARY_9272";
+        const string other = "They will try again at dawn.";
+        var source = sentence + "\r\n" + string.Join(" ", Enumerable.Repeat(other, 18));
+        var translation = string.Concat(Enumerable.Repeat("浓雾中，船员决定推迟出发。", 55)) + "最后一行。";
+        using var ui = new UiSession(Name(), targetText: source, customizeSettings: s =>
+        {
+            s.TextScale = 1.6;
+            s.GlossaryText = $"fog => {privateTerm}";
+        });
+        ui.Mock.TranslationSegments = [translation];
+        ui.Mock.NonStreamingReply = """{"term":"postpone","meaning":"推迟","evidence":["thick fog"],"sourceLang":"en-US"}""";
+        ui.Guard(() =>
+        {
+            AutomationElement Visible(string id)
+            {
+                var hit = Retry.WhileNull(() =>
+                {
+                    var element = ui.FindInApp(id);
+                    return element is { IsOffscreen: false } && !element.BoundingRectangle.IsEmpty ? element : null;
+                }, TimeSpan.FromSeconds(6)).Result;
+                Assert.True(hit is not null, $"{id} not visible: {ui.DiagnosticsLog()}");
+                return hit;
+            }
+
+            ui.SelectAll();
+            ui.WaitForCardText(translation);
+            Visible("DeepReadButton"); // wait for the final render, which resets the scroll position
+            var scale = (int)Math.Round(Win32.Scale(ui.FindCardWindow(false)) * 100);
+            _output.WriteLine($"Actual Windows monitor scale: {scale}%");
+            var scroll = Visible("BodyScroll").Patterns.Scroll.Pattern;
+            scroll.SetScrollPercent(-1, 100);
+            Assert.True(Retry.WhileFalse(() => scroll.VerticalScrollPercent.Value >= 99,
+                TimeSpan.FromSeconds(3)).Success, "could not scroll to the last translation line");
+            ui.SaveCardPng($"translation-bottom-{scale}.png");
+            Visible("OriginalButton").AsButton().Invoke();
+            Visible("DeepReadButton").AsButton().Invoke();
+            Visible("DeepReadToken2").AsButton().Invoke();
+            var send = Visible("DeepReadConfirmButton");
+            Assert.Single(ui.Mock.ChatRequests); // the main streamed translation, no automatic explanation
+            Assert.Equal(sentence, ui.FindInApp("DeepReadPreviewText")?.Name);
+            var hint = ui.FindInApp("DeepReadScopeHint")?.Name;
+            Assert.Contains("postponed", hint, StringComparison.Ordinal);
+            Assert.Contains("[9, 18)", hint, StringComparison.Ordinal);
+            ui.SaveCardPng($"deep-read-send-{scale}.png");
+            send.AsButton().Invoke();
+            var save = Visible("DeepReadSaveButton");
+            Assert.Equal(2, ui.Mock.ChatRequests.Count);
+            var request = ui.Mock.ChatRequests[1];
+            Assert.False(request.Stream);
+            Assert.Equal("目标：postponed\n位置：[9, 18)\n原句：The crew 【postponed】 the launch when thick fog rolled in.",
+                RequestedText(request));
+            Assert.DoesNotContain(privateTerm, request.Body, StringComparison.Ordinal);
+            Assert.DoesNotContain(other, request.Body, StringComparison.Ordinal);
+            ui.SaveCardPng($"deep-read-save-{scale}.png");
+            save.AsButton().Invoke();
+            var path = Path.Combine(ui.DataDir, "vocabulary.json");
+            Assert.True(Retry.WhileFalse(() => File.Exists(path), TimeSpan.FromSeconds(3)).Success);
+            using var book = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            var saved = Assert.Single(book.RootElement.GetProperty("entries").EnumerateArray());
+            var context = Assert.Single(saved.GetProperty("contexts").EnumerateArray());
+            Assert.Equal(sentence, context.GetProperty("text").GetString());
+            Assert.Equal(9, context.GetProperty("start").GetInt32());
+            Assert.Equal(18, context.GetProperty("end").GetInt32());
+            Visible("DeepReadCloseButton").AsButton().Invoke();
+            Assert.True(Retry.WhileFalse(() => ui.FindInApp("DeepReadCloseButton") is null, TimeSpan.FromSeconds(3)).Success);
+            Assert.Equal(translation, ui.CardText());
+            Assert.Equal(2, ui.Mock.ChatRequests.Count);
+        });
+    }
+
+    [Fact]
+    public void ExplicitReread_ReplacesOneWordWithTheFullSelection()
+    {
+        const string source = "Launch.\r\nThe crew will try again at dawn.";
+        using var ui = new UiSession(Name(), uiaSelectionEvents: false, targetText: source);
+        ui.Guard(() =>
+        {
+            ui.SelectWithShiftEnd();
+            ui.WaitForCardText(Full);
+            Assert.Equal("Launch.", RequestedText(Assert.Single(ui.Mock.ChatRequests)));
+            var button = Retry.WhileNull(() => ui.FindInApp("RereadButton"), TimeSpan.FromSeconds(3)).Result;
+            Assert.NotNull(button);
+
+            // Grow the selection without a mouse/key trigger. Only the explicit action should translate it.
+            var box = ui.TargetWindow.FindFirstDescendant(ui.Automation.ConditionFactory.ByAutomationId("SourceText"));
+            Assert.NotNull(box);
+            box.Patterns.Text.Pattern.DocumentRange.Select();
+            button.AsButton().Invoke();
+            var corrected = Retry.WhileFalse(() => ui.Mock.ChatRequests.Count >= 2, TimeSpan.FromSeconds(6));
+            Assert.True(corrected.Success, ui.DiagnosticsLog());
+            Assert.Equal(source.ReplaceLineEndings(), RequestedText(ui.Mock.ChatRequests[1]).ReplaceLineEndings());
+            ui.WaitForCardText(Full);
+            Assert.True(Retry.WhileFalse(() => ui.FindInApp("SelectionCount")?.Name == "8 words",
+                TimeSpan.FromSeconds(3)).Success, ui.DiagnosticsLog());
+            Assert.Null(ui.FindInApp("RereadButton"));
+            Assert.Contains("clipboard", ui.CaptionText());
+            Assert.Equal(2, ui.Mock.ChatRequests.Count);
+        });
+    }
+
+    private static string RequestedText(RecordedRequest request)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(request.Body);
+        var message = doc.RootElement.GetProperty("messages").EnumerateArray()
+            .Single(m => m.GetProperty("role").GetString() == "user");
+        return message.GetProperty("content").GetString()!;
+    }
+
+    [Fact]
     public void Card_fills_in_while_streaming()
     {
         using var ui = new UiSession(Name());

@@ -36,6 +36,10 @@ public sealed class MockUpstream : IDisposable
 
     public TimeSpan SegmentDelay { get; set; } = TimeSpan.FromMilliseconds(400);
 
+    /// <summary>Per-session text fixtures for the streaming translation and subsequent non-streaming explanation.</summary>
+    public string[]? TranslationSegments { get; set; }
+    public string? NonStreamingReply { get; set; }
+
     /// <summary>When set, every chat request answers with this HTTP status and a small JSON error body.</summary>
     public int? FailWithStatus { get; set; }
 
@@ -143,7 +147,7 @@ public sealed class MockUpstream : IDisposable
             }
             Interlocked.Exchange(ref _failFirstChatRequests, 0); // stay at zero instead of counting down forever
 
-            var segments = hasImage ? VisionSegments : Segments;
+            var segments = hasImage ? VisionSegments : TranslationSegments ?? Segments;
             if (stream == true)
             {
                 resp.StatusCode = 200;
@@ -166,7 +170,8 @@ public sealed class MockUpstream : IDisposable
                 return;
             }
 
-            var plain = JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = string.Concat(segments) } } } });
+            var content = hasImage ? string.Concat(segments) : NonStreamingReply ?? string.Concat(segments);
+            var plain = JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content } } } });
             await WriteAsync(resp, 200, "application/json", plain).ConfigureAwait(false);
         }
         catch (Exception)

@@ -98,6 +98,89 @@ public class PlacementTests
         Assert.Equal(400 - 16, w2);
     }
 
+    [Theory]
+    [InlineData(1.0, 376.0)]
+    [InlineData(1.5, 221.333)]
+    [InlineData(2.0, 144.0)]
+    public void MaxBodyHeightLogical_ReservesSelectionBarAndFooterAcrossDpiScales(double scale, double expectedApprox)
+    {
+        var mon = new MonitorArea(new PxRect(0, 0, 1920, 1080), new PxRect(0, 0, 1920, 1032), scale, true, $"1080p-{scale}");
+        var bodyMax = PopupPlacer.MaxBodyHeightLogical(mon);
+        Assert.InRange(bodyMax, expectedApprox - 0.5, expectedApprox + 0.5);
+        var (_, maxH) = PopupPlacer.MaxCardSize(mon);
+        // Body + 88 DIP chrome must stay within the 45% monitor work-area height cap.
+        Assert.True(bodyMax + 88 <= maxH / scale + 0.01);
+    }
+
+    [Fact]
+    public void MaxBodyHeightLogical_NeverDropsBelowMinimumFloor()
+    {
+        var tiny = new MonitorArea(new PxRect(0, 0, 800, 400), new PxRect(0, 0, 800, 360), 2.0, true, "tiny200");
+        Assert.Equal(48.0, PopupPlacer.MaxBodyHeightLogical(tiny));
+    }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.5)]
+    [InlineData(2.0)]
+    public void SplitDeepReadBodyHeights_BoundsTranslationDeepReadAndTokensAcrossDpiScales(double scale)
+    {
+        var mon = new MonitorArea(new PxRect(0, 0, 1920, 1080), new PxRect(0, 0, 1920, 1032), scale, true, $"1080p-{scale}");
+        var bodyMax = PopupPlacer.MaxBodyHeightLogical(mon);
+        var (translationMax, deepReadMax, tokensMax) = PopupPlacer.SplitDeepReadBodyHeights(bodyMax);
+
+        Assert.True(translationMax >= 48.0, $"translationMax={translationMax}");
+        Assert.True(deepReadMax >= 48.0, $"deepReadMax={deepReadMax}");
+        Assert.InRange(tokensMax, 44.0, 84.0);
+        Assert.True(tokensMax <= deepReadMax, $"tokensMax={tokensMax} > deepReadMax={deepReadMax}");
+        // Includes the divider, margins, padding and Close button.
+        Assert.True(translationMax + deepReadMax + 48.0 <= bodyMax + 0.01,
+            $"scale={scale}: {translationMax} + {deepReadMax} + 48 > {bodyMax}");
+    }
+
+    [Theory]
+    [InlineData(48, 34)]
+    [InlineData(74, 34)]
+    [InlineData(85, 48)]
+    [InlineData(129, 34)]
+    [InlineData(144, 48)]
+    [InlineData(222.3, 48)]
+    public void ShortScreen_PanesNeverSpendMoreThanTheSuppliedBudget(double budget, double header)
+    {
+        var (body, detail, picker) = PopupPlacer.SplitDeepReadBodyHeights(budget, header);
+        Assert.True(body > 0 && detail > 0 && picker > 0);
+        Assert.True(body + detail + header <= budget);
+        Assert.True(picker <= detail);
+    }
+
+    [Fact]
+    public void PinnedExpansion_ClampsOnNegativeCoordinateMonitorWithoutReanchoring()
+    {
+        var work = new PxRect(-1366, -100, 0, 628);
+        var monitor = new MonitorArea(work, work, 2.0, false, "left");
+        var original = PxRect.FromSize(-940, 380, 880, 220);
+        Assert.Equal(original, PopupPlacer.ClampPinnedCard(original, monitor));
+        var expanded = PxRect.FromSize(-940, 380, 880, 464);
+        Assert.Equal(PxRect.FromSize(-940, 148, 880, 464), PopupPlacer.ClampPinnedCard(expanded, monitor));
+    }
+
+    [Theory]
+    [InlineData(1366, 728, 1.0)]
+    [InlineData(1366, 728, 1.5)]
+    [InlineData(1366, 728, 2.0)]
+    [InlineData(1920, 1032, 2.0)]
+    public void ExpandedPanel_ReservesARealLineAndActionEvenOnShortMonitors(int width, int height, double scale)
+    {
+        var work = PxRect.FromSize(0, 0, width, height);
+        var monitor = new MonitorArea(work, work, scale, true, "short");
+        var budget = PopupPlacer.MaxDeepReadBodyHeightLogical(monitor);
+        var (body, detail, picker) = PopupPlacer.SplitDeepReadBodyHeights(budget);
+        Assert.True(body >= 48 && detail >= 48 && picker >= 44);
+        Assert.True((body + detail + 48 + 88) * scale + 2 * monitor.Px(8) <= height);
+        if (PopupPlacer.MaxBodyHeightLogical(monitor) >= 144)
+            Assert.Equal(PopupPlacer.MaxBodyHeightLogical(monitor), budget);
+    }
+
     [Fact]
     public void MultiLine_AnchorsAboveTopLine_CenteredOnFirstLine()
     {

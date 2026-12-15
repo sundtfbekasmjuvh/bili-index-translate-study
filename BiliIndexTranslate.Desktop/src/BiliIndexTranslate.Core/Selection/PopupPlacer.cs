@@ -18,6 +18,9 @@ public static class PopupPlacer
 
     /// <summary>Logical margin kept from the monitor work-area edges.</summary>
     public const double EdgeMarginLogical = 8;
+    private const double CardChrome = 88;
+    private const double DeepReadHeader = 48;
+    private const double MinPane = 48;
 
     public static PopupPlacement Place(
         AnchorRect anchor,
@@ -76,5 +79,54 @@ public static class PopupPlacer
         var maxW = Math.Min(monitor.Px(maxWidthLogical), Math.Max(120, monitor.WorkArea.Width - 2 * margin));
         var maxH = Math.Max(monitor.Px(64), (int)(monitor.WorkArea.Height * maxHeightFraction));
         return (maxW, maxH);
+    }
+
+    /// <summary>
+    /// Logical max height for the scrollable translation body, reserving chrome height for the SelectionBar, Footer,
+    /// and card vertical padding so long translations stay scrollable within the 45% work-area cap at 100%-200% DPI.
+    /// </summary>
+    public static double MaxBodyHeightLogical(MonitorArea monitor, double chromeLogical = CardChrome, double minBodyLogical = MinPane)
+    {
+        var (_, maxH) = MaxCardSize(monitor);
+        var scale = Math.Max(0.5, monitor.Scale);
+        return Math.Max(minBodyLogical, maxH / scale - chromeLogical);
+    }
+
+    /// <summary>
+    /// A second pane needs space for its own header, a line of translation and a clickable action.
+    /// Use the usual 45% cap where possible. On a short, scaled display only the expanded card
+    /// can grow to this minimum, never past the usable monitor height.
+    /// </summary>
+    public static double MaxDeepReadBodyHeightLogical(MonitorArea monitor)
+    {
+        var available = (monitor.WorkArea.Height - 2 * monitor.Px(EdgeMarginLogical)) / Math.Max(0.5, monitor.Scale);
+        var desired = Math.Max(MaxBodyHeightLogical(monitor), DeepReadHeader + 2 * MinPane);
+        return Math.Min(desired, Math.Max(0, available - CardChrome));
+    }
+
+    /// <summary>Keep a pinned card's chosen position unless its expanded content falls off the work area.</summary>
+    public static PxRect ClampPinnedCard(PxRect card, MonitorArea monitor)
+    {
+        var work = monitor.WorkArea;
+        var margin = monitor.Px(EdgeMarginLogical);
+        var left = Math.Clamp(card.Left, work.Left + margin, Math.Max(work.Left + margin, work.Right - margin - card.Width));
+        var top = Math.Clamp(card.Top, work.Top + margin, Math.Max(work.Top + margin, work.Bottom - margin - card.Height));
+        return PxRect.FromSize(left, top, card.Width, card.Height);
+    }
+
+    /// <summary>
+    /// Splits the card's logical body height budget between the main translation scroll viewer and the
+    /// inline deep-read scroll viewer (plus a bounded token-picker scroll height) so long paragraphs at
+    /// 100%-200% DPI keep both the last line of the translation and DeepRead Send/Save/Close controls reachable.
+    /// </summary>
+    public static (double TranslationMaxHeight, double DeepReadMaxHeight, double TokensMaxHeight)
+        SplitDeepReadBodyHeights(double maxBodyLogical, double deepReadHeaderChromeLogical = DeepReadHeader, double minPaneLogical = MinPane)
+    {
+        var usable = Math.Max(0, maxBodyLogical - deepReadHeaderChromeLogical);
+        var floor = Math.Min(minPaneLogical, usable / 2);
+        var translationMax = Math.Max(floor, Math.Floor(usable * 0.40));
+        var deepReadMax = usable - translationMax;
+        var tokensMax = Math.Min(deepReadMax, Math.Clamp(Math.Floor(deepReadMax * 0.38), 44, 84));
+        return (translationMax, deepReadMax, tokensMax);
     }
 }

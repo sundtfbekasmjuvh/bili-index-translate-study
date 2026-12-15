@@ -2,7 +2,7 @@
 // clear, upgrade, import a backup.
 // Part of the background service worker. Loaded by importScripts in the worker and by require in Node.
 //
-// The book is one value in chrome.storage.local ("vocabulary": { schemaVersion, entries }). Only this module
+// The book is one value in chrome.storage.local ("vocabulary": { schemaVersion, entries, reviewReceipts? }). Only this module
 // writes it; pages read it from storage and learn about changes from storage.onChanged. It is never put in
 // chrome.storage.sync (that would upload it to the browser account). Entries hold the entry's own fields
 // only: no address, no page title. Logs say what happened, never what the entries say.
@@ -38,7 +38,7 @@ async function freeKey(base) {
   }
 }
 
-// fn(entries, state) returns { entries, result }: entries (if any) are stored, result is the answer.
+// fn(entries, state, receipts) returns { entries, result, receipt? }: entries (if any) are stored, result is the answer.
 // Newer or unreadable data is refused before fn runs, and nothing is written then.
 //
 // The first write of a version 1 book that has entries also keeps the stored version 1 value under a new key
@@ -53,9 +53,18 @@ function updateVocabulary(fn, opts) {
       console.warn("[Bili Index Translate] vocabulary: write refused (" + state.status + ")");
       return { ok: false, reason: state.status };
     }
-    const out = fn(state.entries, state);
+    const receipts = V.readReviewReceipts(stored[KEY]);
+    const out = fn(state.entries, state, receipts);
     if (!out.entries) return out.result;
     const items = { [KEY]: V.makeStore(out.entries) };
+    // Commit each receipt with its score in the same value. A failed write leaves no false success,
+    // and restarting the MV3 worker cannot lose the replay window. Forget deleted entries on every write.
+    if (out.receipt) receipts.push(out.receipt);
+    if (receipts.length) {
+      const ids = new Set(out.entries.map((e) => e.id));
+      const kept = receipts.filter((r) => ids.has(r.id)).slice(-V.MAX_REVIEW_RECEIPTS);
+      if (kept.length) items[KEY].reviewReceipts = kept;
+    }
     const hadV1Entries = state.schemaVersion < V.SCHEMA_VERSION && Array.isArray(stored[KEY].entries) && stored[KEY].entries.length > 0;
     const snapshot = hadV1Entries && !(opts && opts.skipSnapshot);
     if (snapshot) {
@@ -147,13 +156,25 @@ function vocabRemoveSense(msg) {
   });
 }
 
-// From the vocabulary page (the offline review): counts one answer on one entry.
+// Legacy callers omit attemptId and count once per message. Recent retries must match both the entry
+// and the rating; an ID collision must not silently acknowledge an unrelated answer.
 function vocabReview(msg) {
   if (!msg || typeof msg.id !== "string" || msg.id === "" || typeof msg.correct !== "boolean") return Promise.resolve({ ok: false, reason: "invalid" });
-  return updateVocabulary((entries) => {
-    const out = V.recordReview(entries, msg.id, msg.correct, new Date().toISOString());
+  const { id, correct } = msg;
+  const attemptId = typeof msg.attemptId === "string" ? msg.attemptId.trim() : msg.attemptId;
+  if (attemptId !== undefined && !V.isReviewAttemptId(attemptId)) return Promise.resolve({ ok: false, reason: "invalid" });
+  return updateVocabulary((entries, state, receipts) => {
+    const prev = attemptId && receipts.find((r) => r.attemptId === attemptId);
+    if (prev) {
+      const current = entries.find((e) => e.id === id);
+      if (!current) return { result: { ok: false, reason: "missing" } };
+      if (prev.id !== id || prev.correct !== correct) return { result: { ok: false, reason: "invalid" } };
+      return { result: { ok: true, deduplicated: true, review: current.review } };
+    }
+    const out = V.recordReview(entries, id, correct, new Date().toISOString());
     if (out.result !== "recorded") return { result: { ok: false, reason: "missing" } };
-    return { entries: out.entries, result: { ok: true, review: out.entries.find((e) => e.id === msg.id).review } };
+    const recorded = { ok: true, review: out.entries.find((e) => e.id === id).review };
+    return { entries: out.entries, result: recorded, receipt: attemptId ? { attemptId, id, correct } : null };
   });
 }
 

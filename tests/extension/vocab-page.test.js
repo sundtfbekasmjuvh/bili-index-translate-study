@@ -39,6 +39,7 @@ globalThis.chrome = {
     onMessage: { addListener() {} },
     sendMessage: async (msg) => {
       sentMessages.push(msg);
+      if (msg.type === "BILI_VOCAB_REVIEW") return bgVocab.vocabReview(msg);
       if (msg.type === "BILI_VOCAB_DELETE") return bgVocab.vocabDelete(msg);
       if (msg.type === "BILI_VOCAB_CLEAR") return bgVocab.vocabClear();
       if (msg.type === "BILI_VOCAB_RESET") return bgVocab.vocabReset();
@@ -73,14 +74,16 @@ const SEED = [
   entry("word", "ephemeral", { addedAt: "2026-01-01T00:00:00.000Z", meaning: "短暂的" })
 ];
 
-async function openPage({ lang = "zh-CN", stored = V.makeStore(SEED), voices = [], confirmAnswer = true, extraLocal = {} } = {}) {
-  for (const k of Object.keys(local)) delete local[k];
-  for (const k of Object.keys(sync)) delete sync[k];
-  changedListeners.length = 0;
-  sentMessages.length = 0;
-  if (stored) local.vocabulary = stored;
-  Object.assign(local, extraLocal);
-  sync.uiLang = lang;
+async function openPage({ lang = "zh-CN", stored = V.makeStore(SEED), voices = [], confirmAnswer = true, extraLocal = {}, reuseStorage = false } = {}) {
+  if (!reuseStorage) {
+    for (const k of Object.keys(local)) delete local[k];
+    for (const k of Object.keys(sync)) delete sync[k];
+    changedListeners.length = 0;
+    sentMessages.length = 0;
+    if (stored) local.vocabulary = stored;
+    Object.assign(local, extraLocal);
+    sync.uiLang = lang;
+  }
 
   const doc = documentFromHtml(HTML);
   const downloads = [];
@@ -147,6 +150,187 @@ async function openPage({ lang = "zh-CN", stored = V.makeStore(SEED), voices = [
 // 沙盒里创建的对象和这里不是同一个 realm, 比较前先转成普通 JSON.
 const sent = () => JSON.parse(JSON.stringify(sentMessages));
 const settle = () => new Promise((r) => setTimeout(r, 20));
+
+const round = require("../shared/review-round-sample.json");
+const firstScore = () => local.vocabulary.entries.find((e) => e.id === round.expected.selectedIds[0]).review;
+function revealFirst(p) {
+  p.$("reviewStart").click();
+  p.$("reviewReveal").click();
+}
+
+test("复习页面: 两个标签页同时答相同的第一题, 两次都记分, 每页只前进一题", async () => {
+  const a = await openPage({ stored: V.makeStore(round.entries) });
+  const b = await openPage({ reuseStorage: true });
+  for (const p of [a, b]) revealFirst(p);
+  for (const p of [a, b]) p.$("reviewRemember").click();
+  await settle();
+  assert.equal(firstScore().right, 2);
+  assert.equal(sent().length, 2);
+  assert.notEqual(sent()[0].attemptId, sent()[1].attemptId);
+  for (const p of [a, b]) assert.equal(p.$("reviewPrompt").textContent, round.expected.q2PromptText);
+});
+
+test("复习页面: 真实后台写失败后重试用原标识, 不丢分也不重复", async (t) => {
+  const p = await openPage({ stored: V.makeStore(round.entries) });
+  revealFirst(p);
+  t.mock.method(localArea, "set", async () => { throw new Error("quota"); }, { times: 1 });
+  p.$("reviewRemember").click();
+  await settle();
+  assert.equal(firstScore().right, 0);
+  assert.equal(p.$("reviewError").hidden, false);
+  assert.equal(p.$("reviewRemember").disabled, false);
+  p.$("reviewRemember").click();
+  await settle();
+  assert.equal(sent().length, 2);
+  assert.ok(sent()[0].attemptId);
+  assert.equal(sent()[0].attemptId, sent()[1].attemptId);
+  assert.equal(firstScore().right, 1);
+  assert.equal(p.$("reviewPrompt").textContent, round.expected.q2PromptText);
+});
+
+test("复习页面: 已落盘但回复丢失时核对本次回执, 不重发也能前进", async (t) => {
+  const p = await openPage({ stored: V.makeStore(round.entries) });
+  revealFirst(p);
+  const dispatch = chrome.runtime.sendMessage;
+  t.mock.method(chrome.runtime, "sendMessage", async (msg) => {
+    await dispatch(msg);
+    throw new Error("reply lost");
+  });
+  p.$("reviewAgain").click();
+  await settle();
+  assert.equal(sent().length, 1);
+  assert.equal(firstScore().wrong, 3);
+  assert.equal(p.$("reviewPrompt").textContent, round.expected.q2PromptText);
+  assert.equal(p.$("reviewError").hidden, true);
+});
+
+test("复习页面: 其他标签页答对不能证明本次已保存; 迟到的本次回执可解除未知状态", async (t) => {
+  const p = await openPage({ stored: V.makeStore(round.entries) });
+  revealFirst(p);
+  let pending;
+  t.mock.method(chrome.runtime, "sendMessage", async (msg) => {
+    pending = msg;
+    return null;
+  });
+  p.$("reviewRemember").click();
+  await settle();
+  await bgVocab.vocabReview({ ...pending, attemptId: "unrelated" });
+  assert.equal(firstScore().right, 1);
+  assert.equal(p.$("reviewRemember").disabled, true);
+  assert.equal(p.$("reviewSkip").disabled, false);
+  await bgVocab.vocabReview(pending);
+  assert.equal(firstScore().right, 2);
+  assert.equal(p.$("reviewPrompt").textContent, round.expected.q2PromptText);
+  assert.equal(p.$("reviewError").hidden, true);
+});
+
+test("复习页面: 未收到回执时不可读的存储不等于删除; 明确删除后再移出本轮", async (t) => {
+  const p = await openPage({ stored: V.makeStore(round.entries) });
+  revealFirst(p);
+  t.mock.method(chrome.runtime, "sendMessage", async () => {
+    local.vocabulary = { schemaVersion: 2, entries: [null] };
+    return null;
+  });
+  p.$("reviewRemember").click();
+  await settle();
+  assert.equal(p.$("reviewRemember").disabled, true);
+  assert.equal(p.$("reviewError").hidden, false);
+  assert.match(p.$("reviewTitle").textContent, /1 \/ 3/);
+  await localArea.set({ vocabulary: V.makeStore(round.entries.filter((e) => e.id !== round.expected.selectedIds[0])) });
+  assert.match(p.$("reviewTitle").textContent, /1 \/ 2/);
+  assert.equal(p.$("reviewPrompt").textContent, round.expected.q2PromptText);
+});
+
+test("复习页面: 核对回执的慢读取不能把新会话覆盖成旧状态", async (t) => {
+  const p = await openPage({ stored: V.makeStore(round.entries) });
+  revealFirst(p);
+  let finishRead;
+  t.mock.method(localArea, "get", () => new Promise((resolve) => { finishRead = resolve; }), { times: 1 });
+  t.mock.method(chrome.runtime, "sendMessage", async () => null);
+  p.$("reviewRemember").click();
+  await settle();
+  assert.equal(p.$("reviewSkip").disabled, true);
+  p.$("reviewClose").click();
+  revealFirst(p);
+  finishRead({ vocabulary: V.makeStore([]) });
+  await settle();
+  assert.equal(p.items().length, round.entries.length);
+  assert.equal(p.$("reviewRemember").disabled, false);
+  assert.equal(p.$("reviewError").hidden, true);
+});
+
+test("复习页面: 后台首次返回只读时本题直接作为练习, 之后不再请求写入", async () => {
+  const p = await openPage({ stored: V.makeStore(round.entries) });
+  revealFirst(p);
+  local.vocabulary = { schemaVersion: 3, entries: structuredClone(round.entries) }; // event has not reached this tab
+  p.$("reviewAgain").click();
+  await settle();
+  assert.equal(sent().length, 1);
+  assert.equal(p.$("reviewReadOnly").hidden, false);
+  assert.equal(p.$("reviewPrompt").textContent, round.expected.q2PromptText);
+  assert.equal(p.$("reviewAnswer").hidden, true);
+  assert.equal(p.$("reviewError").hidden, true);
+  p.$("reviewReveal").click();
+  p.$("reviewRemember").click();
+  p.$("reviewSkip").click();
+  assert.equal(sent().length, 1);
+  assert.equal(p.$("reviewPanel").hidden, true);
+  assert.ok(p.$("status").textContent.includes(I18N.translate("zh-CN", "vocab.reviewDone", 1, 1, 1)));
+  assert.deepEqual(local.vocabulary, { schemaVersion: 3, entries: round.entries });
+});
+
+test("复习页面: 已收到只读通知时本轮不再发写请求, 不自动把练习变回计分", async () => {
+  const p = await openPage({ stored: V.makeStore(round.entries) });
+  revealFirst(p);
+  await localArea.set({ vocabulary: { schemaVersion: 3, entries: round.entries } });
+  assert.equal(p.$("reviewReadOnly").hidden, false);
+  p.$("reviewRemember").click();
+  assert.equal(p.$("reviewPrompt").textContent, round.expected.q2PromptText);
+  await localArea.set({ vocabulary: V.makeStore(round.entries) });
+  p.$("reviewReveal").click();
+  p.$("reviewAgain").click();
+  assert.equal(sent().length, 0);
+  assert.equal(p.$("reviewReadOnly").hidden, false);
+  p.$("reviewClose").click();
+  revealFirst(p);
+  assert.equal(p.$("reviewReadOnly").hidden, true, "新会话才使用当前权限");
+});
+
+test("复习页面: 重试前重载发现只读, 当前选择只在本轮练习中记一次", async (t) => {
+  const p = await openPage({ stored: V.makeStore(round.entries) });
+  revealFirst(p);
+  t.mock.method(localArea, "set", async () => { throw new Error("quota"); }, { times: 1 });
+  p.$("reviewRemember").click();
+  await settle();
+  assert.equal(p.$("reviewError").hidden, false);
+  local.vocabulary = { schemaVersion: 3, entries: round.entries };
+  p.$("reviewAgain").click();
+  await settle();
+  assert.equal(sent().length, 1);
+  assert.equal(p.$("reviewPrompt").textContent, round.expected.q2PromptText);
+  assert.equal(p.$("reviewReadOnly").hidden, false);
+  assert.equal(p.$("reviewError").hidden, true);
+  assert.equal(firstScore().wrong, 2);
+});
+
+test("复习页面: 迁移失败即显示升级提示; 已关闭会话的迟到失败不污染新会话", async (t) => {
+  const p = await openPage({ stored: { schemaVersion: 1, entries: SEED } });
+  revealFirst(p);
+  let finish;
+  t.mock.method(chrome.runtime, "sendMessage", () => new Promise((resolve) => { finish = resolve; }), { times: 1 });
+  p.$("reviewRemember").click();
+  p.$("reviewClose").click();
+  revealFirst(p);
+  finish({ ok: false, reason: "noRoomForUpgrade" });
+  await settle();
+  await localArea.set({ vocabulary: local.vocabulary }); // force a full render
+  assert.equal(p.$("upgradePanel").hidden, true);
+  t.mock.method(localArea, "set", async () => { throw new Error("quota"); }, { times: 1 });
+  p.$("reviewRemember").click();
+  await settle();
+  assert.equal(p.$("upgradePanel").hidden, false);
+  assert.equal(p.$("reviewRemember").disabled, false);
+});
 
 test("列表: 最新的在前, 显示类型, 原文和释义 / 译文; 条数和上限; 默认显示最新一条的详情", async () => {
   const p = await openPage();
@@ -529,6 +713,26 @@ test("详情: 线索和选中词重叠时两种样式都有; 下标越界或线�
   assert.equal(lines[1].querySelectorAll("mark").length, 0);
   assert.equal(lines[2].textContent, "<b>x</b> & y", "原句里的标记当普通文字");
   assert.equal(lines[2].querySelectorAll("b").map((b) => b.textContent).join(""), "x", "下标 3..4 是 x");
+});
+
+test("复习与详情: 旧线索里的半个代理对不拆开 emoji, 完整字符仍可高亮", async () => {
+  const text = "🔋 Charge the battery.";
+  const ctx = ctxOf(text, "Charge", ["\ud83d", "\udd0b", "🔋"]);
+  const word = entry("word", "charge", { contexts: [ctx], meaning: "充电" });
+  const p = await openPage({ stored: V.makeStore([word]) });
+  const line = p.$("detailBody").querySelectorAll(".ctx")[0];
+  assert.deepEqual(line.querySelectorAll("mark").map((m) => m.textContent), ["🔋"]);
+  assert.deepEqual(line.querySelectorAll("b").map((b) => b.textContent), ["Charge"]);
+  revealFirst(p);
+  assert.equal(p.$("reviewPrompt").textContent, text);
+  assert.equal(p.$("reviewEvidence").textContent, I18N.translate("zh-CN", "vocab.reviewEvidence", "🔋"));
+  assert.deepEqual(local.vocabulary.entries[0].contexts[0].evidence, ctx.evidence, "只影响显示, 不改旧数据");
+});
+
+test("生词本列表: 摘要截断不在 emoji 的两个 UTF-16 码元之间加省略号", async () => {
+  const prefix = "a".repeat(139);
+  const p = await openPage({ stored: V.makeStore([entry("sentence", prefix + "🔋!")]) });
+  assert.equal(p.items()[0].querySelectorAll(".t")[0].textContent, prefix + "…");
 });
 
 test("列表: 同一个词的几个义项各占一行, 用释义和原句数区分", async () => {
