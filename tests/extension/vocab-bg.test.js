@@ -649,6 +649,98 @@ test("BILI_VOCAB_REVIEW: 记一次答对或答错和时间; 参数不对 invalid
   for (const [i, c] of [[id, "yes"], [id, undefined], [id, 1], ["", true], [5, true], [undefined, true]]) assert.deepEqual(await review(i, c), { ok: false, reason: "invalid" });
 });
 
+const reviewAttempt = (attemptId, id = "w1", correct = true) =>
+  send({ type: "BILI_VOCAB_REVIEW", id, correct, attemptId }, EXT_PAGE);
+const v2Book = () => V.makeStore(V.parseStore(v1Book()).entries);
+
+test("复习回执: 写失败不算成功; 队列里的同次重试只记一次, 另一次照常计分", async () => {
+  reset(v2Book());
+  failSets = 1;
+  const [failed, retried, replay, other] = await Promise.all([
+    reviewAttempt("retry"),
+    reviewAttempt("retry"),
+    reviewAttempt("retry"),
+    reviewAttempt("other", "w1", false)
+  ]);
+  assert.deepEqual(failed, { ok: false, reason: "failed" });
+  assert.equal(retried.ok, true);
+  assert.equal(retried.deduplicated, undefined);
+  assert.equal(retried.review.right, 1);
+  assert.deepEqual(replay, { ...retried, deduplicated: true });
+  assert.equal(other.review.wrong, 1);
+  assert.equal(stored().entries.find((e) => e.id === "w1").review.right, 1);
+  assert.equal(setCalls, 2);
+});
+
+test("复习回执: 迁移副本配额失败后用原标识重试, 副本与计分同时写入", async () => {
+  const old = v1Book();
+  reset(old);
+  failSets = 1;
+  assert.deepEqual(await reviewAttempt("upgrade"), { ok: false, reason: "noRoomForUpgrade" });
+  assert.deepEqual(local, { vocabulary: v1Book() });
+  const retry = await reviewAttempt("upgrade");
+  assert.equal(retry.ok, true);
+  assert.equal(retry.review.right, 1);
+  assert.deepEqual(local[retry.backupKey], old);
+  assert.equal((await reviewAttempt("upgrade")).deduplicated, true);
+  assert.equal(setCalls, 1);
+});
+
+test("复习回执: 其他写入或后台重启后重送不重复计分; 不给已删除的词条报成功", async (t) => {
+  reset(v2Book());
+  const msg = { id: "w1", correct: true, attemptId: "survive" };
+  const first = await vocabBg.vocabReview(msg);
+  await addContext("w1", CONTEXT);
+  // A new MV3 service worker has the same local storage but none of the old module's in-memory state.
+  const bgPath = require.resolve("../../bili-index-translate/bg/vocab.js");
+  const previous = require.cache[bgPath];
+  t.after(() => { require.cache[bgPath] = previous; });
+  delete require.cache[bgPath];
+  const nextWorker = require(bgPath);
+  assert.deepEqual(await nextWorker.vocabReview(msg), { ...first, deduplicated: true });
+  assert.equal(setCalls, 2);
+  await nextWorker.vocabDelete({ ids: ["w1"] });
+  assert.deepEqual(await nextWorker.vocabReview(msg), { ok: false, reason: "missing" });
+  assert.equal(stored().reviewReceipts, undefined);
+  assert.equal(setCalls, 3);
+});
+
+test("复习回执: 不同题或不同答案不能冒用同次成功; 非法标识不写入", async () => {
+  reset(v2Book());
+  const invalid = { ok: false, reason: "invalid" };
+  assert.equal((await reviewAttempt("bound")).ok, true);
+  assert.deepEqual(await reviewAttempt("bound", "s1"), invalid);
+  assert.deepEqual(await reviewAttempt("bound", "w1", false), invalid);
+  for (const token of [null, true, 42, "", "  ", "x".repeat(129)]) assert.deepEqual(await reviewAttempt(token), invalid);
+  assert.equal(setCalls, 1);
+});
+
+test("复习回执: 可选元数据损坏不阻塞生词本; 后续写入失败不污染旧回执", async () => {
+  reset({ ...v2Book(), reviewReceipts: [null, { id: "w1", correct: "yes", attemptId: "first" }] });
+  assert.equal((await reviewAttempt("first")).review.right, 1);
+  const snapshot = JSON.stringify(stored());
+  failSets = 1;
+  assert.deepEqual(await reviewAttempt("second"), { ok: false, reason: "failed" });
+  assert.equal(JSON.stringify(stored()), snapshot);
+  assert.equal((await reviewAttempt("first")).deduplicated, true);
+  assert.equal((await reviewAttempt("second")).review.right, 2);
+  assert.equal(setCalls, 2);
+});
+
+test("复习回执: 本地只保留最近 128 条; 不写进备份, 清空后不留回执", async () => {
+  reset(v2Book());
+  jitter = false;
+  for (let i = 0; i < 130; i++) assert.equal((await reviewAttempt("try-" + i)).ok, true);
+  assert.equal(stored().reviewReceipts.length, 128);
+  assert.deepEqual(stored().reviewReceipts[0], { id: "w1", correct: true, attemptId: "try-2" });
+  assert.equal((await reviewAttempt("try-2")).deduplicated, true);
+  assert.equal((await reviewAttempt("try-129")).review.right, 130);
+  assert.equal(setCalls, 130);
+  assert.doesNotMatch(JSON.stringify(V.makeBackup(stored().entries, "extension")), /reviewReceipts|try-129/);
+  await clear();
+  assert.deepEqual(stored(), V.makeStore([]));
+});
+
 test("新消息走同一个串行队列: 并发的加词、加原句、复习都不丢更新", async () => {
   reset();
   const { id } = await add(wordDraft("key"));

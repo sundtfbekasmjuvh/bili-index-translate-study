@@ -15,6 +15,7 @@
   const MAX_ENTRIES = 5000;
   const WARN_AT = 4500;
   const STORAGE_KEY = "vocabulary";
+  const MAX_REVIEW_RECEIPTS = 128;
   // Unreadable data kept by "Back up and start over" lives under this prefix plus the time; it is never read back.
   const BACKUP_PREFIX = "vocabularyBackup-";
 // The copy of a version 1 book kept when it is first written as version 2: this prefix plus the time.
@@ -374,6 +375,19 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
       entries.push(e);
     }
     return { status: newer ? "readOnly" : "ok", schemaVersion: version, entries: entries, dropped: dropped };
+  }
+
+  function isReviewAttemptId(id) {
+    return typeof id === "string" && id.length > 0 && id.length <= 128 && id.trim() === id;
+  }
+
+  // Optional, browser-local replay window. It is not part of a vocabulary entry or a portable backup.
+  // Take only the known fields and return a fresh array so a failed set cannot affect the current book.
+  function readReviewReceipts(raw) {
+    if (!raw || raw.schemaVersion !== SCHEMA_VERSION || !Array.isArray(raw.reviewReceipts)) return [];
+    return raw.reviewReceipts.slice(-MAX_REVIEW_RECEIPTS)
+      .filter((r) => isObject(r) && isReviewAttemptId(r.attemptId) && typeof r.id === "string" && !isBlank(r.id) && typeof r.correct === "boolean")
+      .map(({ attemptId, id, correct }) => ({ attemptId, id, correct }));
   }
 
   /** The value to store for these entries. */
@@ -929,7 +943,7 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
 
   function createReviewSession(round, opts = {}) {
     const questions = Array.isArray(round && round.questions) ? round.questions.slice() : [];
-    const readOnly = Boolean(opts.readOnly);
+    let readOnly = Boolean(opts.readOnly);
     const onRecord = typeof opts.recordReview === "function" ? opts.recordReview : () => ({ ok: false, reason: "failed" });
     const onReloadBeforeRetry = typeof opts.reloadBeforeRetry === "function" ? opts.reloadBeforeRetry : null;
     const ratedIds = new Set();
@@ -962,33 +976,23 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
         const q = questions[index];
         if (!revealed) return "notRevealed";
         if (ratedIds.has(q.entryId)) return "alreadyRated";
-        if (readOnly) {
-          ratedIds.add(q.entryId);
-          if (remembered) rememberedCount++; else practiceAgainCount++;
-          lastSaveFailed = false;
-          index++;
-          revealed = false;
-          return "readOnlyPracticed";
-        }
         if (lastSaveFailed && onReloadBeforeRetry) onReloadBeforeRetry();
-        const res = onRecord(q.entryId, Boolean(remembered));
-        if (res && res.ok) {
+        const res = readOnly ? { ok: false, reason: "readOnly" } : onRecord(q.entryId, Boolean(remembered));
+        if (res && (res.ok || res.reason === "readOnly")) {
+          // A newer store can appear mid-round. Count this answer locally and keep the rest offline.
+          readOnly = !res.ok;
           ratedIds.add(q.entryId);
           if (remembered) rememberedCount++; else practiceAgainCount++;
           lastSaveFailed = false;
           index++;
           revealed = false;
-          return "recorded";
+          return readOnly ? "readOnlyPracticed" : "recorded";
         }
         if (res && res.reason === "missing") {
           questions.splice(index, 1);
           lastSaveFailed = false;
           revealed = false;
           return "missing";
-        }
-        if (res && res.reason === "readOnly") {
-          lastSaveFailed = false;
-          return "readOnlyPracticed";
         }
         lastSaveFailed = true;
         return "saveFailed";
@@ -1050,6 +1054,9 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
     addSense,
     addContext,
     recordReview,
+    MAX_REVIEW_RECEIPTS,
+    isReviewAttemptId,
+    readReviewReceipts,
     splitsSurrogatePair,
     planReviewRound,
     planLegacyFlipRound,

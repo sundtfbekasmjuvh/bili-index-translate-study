@@ -1737,15 +1737,7 @@
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
 
     const range = sel.getRangeAt(0);
-    // Strip injected immersive bilingual spans if the user triple-clicked a bilingual paragraph
-    let text = "";
-    try {
-      const frag = range.cloneContents();
-      frag.querySelectorAll("[data-bit-imm]").forEach((el) => el.remove());
-      text = (frag.textContent || "").trim();
-    } catch (_) {
-      text = sel.toString().trim();
-    }
+    const text = SENTENCE.selectionText(sel, range);
     if (!text) return null;
 
     let rect = range.getBoundingClientRect();

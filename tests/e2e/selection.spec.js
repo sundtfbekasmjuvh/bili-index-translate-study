@@ -45,6 +45,42 @@ test.describe("划词翻译", () => {
     await expect(panel.locator(".bit-foot")).toContainText("direct");
   });
 
+  test("跨换行和段落拖选，送出的原文保留可见边界且不带隐藏文字", async ({ page, upstream }) => {
+    const drag = await page.evaluate(() => {
+      const host = document.createElement("section");
+      host.style.cssText = "position:fixed;left:48px;top:180px;width:550px;background:white";
+      const first = document.createElement("p");
+      const last = document.createElement("p");
+      const hidden = document.createElement("span");
+      hidden.hidden = true;
+      hidden.textContent = "HIDDEN MARKER";
+      first.append("The first watch begins.", hidden, document.createElement("br"), "The second keeps time.");
+      last.textContent = "The third returns.";
+      host.append(first, last);
+      document.body.append(host);
+
+      // Real mouse drag; capture the browser's text before the extension opens its popup.
+      document.addEventListener("mouseup", () => { window.__testSelectedText = getSelection().toString().trim(); }, { capture: true, once: true });
+      const start = document.createRange();
+      start.selectNodeContents(first.firstChild);
+      const end = document.createRange();
+      end.selectNodeContents(last.firstChild);
+      const a = start.getBoundingClientRect();
+      const b = end.getBoundingClientRect();
+      return { left: a.left + 0.5, top: a.top + a.height / 2, right: b.right + 4, bottom: b.top + b.height / 2 };
+    });
+    await page.mouse.move(drag.left, drag.top);
+    await page.mouse.down();
+    await page.mouse.move(drag.right, drag.bottom, { steps: 12 });
+    await page.mouse.up();
+    const native = await page.evaluate(() => window.__testSelectedText);
+    expect(native.split(/\n+/)).toEqual(["The first watch begins.", "The second keeps time.", "The third returns."]);
+    const panel = page.locator("#bili-index-translate-panel");
+    await expect(panel.locator(".bit-foot")).toContainText("direct");
+    expect(requestsOf(upstream, "translate").map((r) => r.source)).toEqual([native]);
+    expect(await panel.locator(".bit-body").textContent()).toBe("译文：" + native);
+  });
+
   test("流式过程中改划另一段会取消上一条上游请求", async ({ page, upstream }) => {
     const release = upstream.hold("translate", (r) => r.source === SENTENCE);
     const panel = page.locator("#bili-index-translate-panel");

@@ -251,6 +251,38 @@ test("contextOfRange: 空白会合并成一个空格, 下标跟着变", () => {
   assert.equal(got.text.slice(got.start, got.end), "key");
 });
 
+test("selectionText: 普通选区采用渲染后的文本，保留段落换行并排除隐藏节点", () => {
+  const visible = "The first watch begins.\nThe second keeps time.\n\nThe third returns.";
+  const selection = { toString: () => "  " + visible + "  " };
+  const fragment = {
+    querySelectorAll: () => [],
+    textContent: "The first watch begins.HIDDENThe second keeps time.The third returns."
+  };
+  assert.equal(S.selectionText(selection, { cloneContents: () => fragment }), visible);
+});
+
+test("selectionText: 混合原文和附加双语译文时仍只读原文，不修改页面", () => {
+  let removed = false;
+  const fragment = {
+    querySelectorAll: (selector) => {
+      assert.equal(selector, "[data-bit-imm]");
+      return [{ remove: () => { removed = true; } }];
+    },
+    get textContent() { return removed ? "The first watch begins." : "The first watch begins. GENERATED TRANSLATION"; }
+  };
+  const selection = { toString: () => "The first watch begins.\nGENERATED TRANSLATION" };
+  assert.equal(S.selectionText(selection, { cloneContents: () => fragment }), "The first watch begins.");
+  assert.equal(removed, true);
+});
+
+test("contextOfRange: 原生选区压缩连续空白后仍按正确的原始区间取句子", () => {
+  const t = text("Before. She charged   the battery, then left. After.");
+  const p = el("p", {}, t);
+  const got = S.contextOfRange(select(p, t, "charged   the battery"), "charged the battery", "en");
+  assert.deepEqual(got, { text: "She charged the battery, then left.", start: 4, end: 23 });
+  assert.equal(got.text.slice(got.start, got.end), "charged the battery");
+});
+
 test("contextOfRange: 选区文字和块文本对不上、跨块、可编辑区域和代码里都没有", () => {
   const t = text("She unlocked the door with her key. Next.");
   const p = el("p", {}, t);

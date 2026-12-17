@@ -103,6 +103,30 @@ describe("R3 offline 3-sentence review (cross-platform parity with Desktop Conte
     assert.equal(ro.rememberedCount, 3);
   });
 
+  it("switches to read-only practice on a rejected retry and advances once per grade without more writes", () => {
+    let calls = 0;
+    let reloads = 0;
+    const session = vocab.createReviewSession(vocab.planReviewRound(shared.entries), {
+      recordReview() { return { ok: false, reason: ++calls === 1 ? "failed" : "readOnly" }; },
+      reloadBeforeRetry() { reloads++; }
+    });
+    session.reveal();
+    assert.equal(session.rate(true), "saveFailed");
+    assert.equal(session.rate(false), "readOnlyPracticed");
+    assert.equal(session.isReadOnly, true);
+    assert.equal(session.countsTowardHistory, false);
+    assert.equal(session.lastSaveFailed, false);
+    assert.equal(session.currentIndex, 1);
+    assert.equal(session.rate(false), "notRevealed");
+    session.reveal();
+    assert.equal(session.rate(true), "readOnlyPracticed");
+    assert.equal(session.currentIndex, 2);
+    assert.equal(session.rememberedCount, 1);
+    assert.equal(session.practiceAgainCount, 1);
+    assert.equal(calls, 2);
+    assert.equal(reloads, 1);
+  });
+
   it("wires vocabulary.html + vocabulary.js offline review panel (reveal, save-failure retry, cloze, read-only)", async () => {
     const vm = require("node:vm");
     const { storageArea } = require("./support/fake-storage");

@@ -180,6 +180,23 @@
     return { text: out, map: map };
   }
 
+  // Use the browser's selected, rendered text rather than a detached fragment's textContent:
+  // the latter joins paragraphs and <br> lines and may include text from hidden elements.
+  // For a mixed source/bilingual selection, keep the existing source-only extraction on a clone.
+  function selectionText(selection, range) {
+    const visible = selection.toString().trim();
+    if (!visible) return "";
+    try {
+      const fragment = range.cloneContents();
+      const injected = fragment.querySelectorAll("[" + IMM_ATTR + "]");
+      if (injected.length > 0) {
+        injected.forEach((node) => node.remove());
+        return (fragment.textContent || "").trim();
+      }
+    } catch (_) {}
+    return visible;
+  }
+
   /**
    * The sentence of an ordinary page's selection: { text, start, end } as sentenceAround, or null. `selected` is the
    * selection's text as the panel reads it (without the injected nodes, trimmed); the offsets found here must spell
@@ -214,9 +231,12 @@
         end = blockText.length;
       }
       const raw = blockText.slice(start, end);
-      if (raw.trim() !== selected) return null;
+      const trimmed = raw.trim();
+      // CSS can collapse runs of spaces within the selected phrase. Compare only after
+      // that normalization, but use the original DOM offsets when mapping into the sentence.
+      if (collapse(trimmed).text !== collapse(selected).text) return null;
       start += raw.length - raw.trimStart().length;
-      end = start + selected.length;
+      end = start + trimmed.length;
       const flat = collapse(blockText);
       return sentenceAround(flat.text, flat.map[start], flat.map[end], locale);
     } catch (_) {
@@ -225,7 +245,7 @@
   }
 
   function create() {
-    return { sentenceAround, evidenceSpans, segmentsOf, contextOfRange };
+    return { sentenceAround, evidenceSpans, segmentsOf, selectionText, contextOfRange };
   }
 
   (root.BiliContent = root.BiliContent || {}).sentence = { create };
